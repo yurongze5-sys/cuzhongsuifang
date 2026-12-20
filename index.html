@@ -3,1079 +3,1712 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>临床护理队列评估与随访系统</title>
+  <title>护理队列评估与随访系统</title>
+  <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <!-- Vue 3 Production with Fallback -->
+  <script src="https://cdn.jsdelivr.net/npm/vue@3.4.38/dist/vue.global.prod.js"></script>
+  <script>
+    if (!window.Vue) {
+      document.write('<script src="https://unpkg.com/vue@3.4.38/dist/vue.global.prod.js"><\/script>');
+    }
+  </script>
+  <!-- Supabase JS v2 with Fallback -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <script>
+    if (!window.supabase) {
+      document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"><\/script>');
+    }
+  </script>
+  <!-- SheetJS XLSX for De-identified Wide-Table Export -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script>
+    if (!window.XLSX) {
+      document.write('<script src="https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>');
+    }
+  </script>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; background-color: #f1f5f9; }
-    .theme-purple { background-color: #4c1d95; }
-    .theme-purple-light { background-color: #f5f3ff; color: #5b21b6; }
-    .btn-primary { background-color: #5b21b6; color: #ffffff; }
-    .btn-primary:active { background-color: #4c1d95; }
-    ::-webkit-scrollbar { width: 4px; height: 4px; }
-    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    [v-cloak] { display: none; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      background-color: #f4f5f9;
+      color: #1e293b;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .card-shadow {
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+    }
+    .tab-active {
+      color: #6d28d9;
+      font-weight: 600;
+    }
   </style>
 </head>
-<body>
-<div id="app" class="max-w-md mx-auto min-h-screen bg-slate-50 shadow-xl flex flex-col relative pb-20">
+<body class="min-h-screen flex flex-col">
+  <div id="app" v-cloak class="flex-1 flex flex-col max-w-2xl w-full mx-auto bg-[#f4f5f9] min-h-screen relative">
 
-  <!-- 顶部导航栏 -->
-  <header class="bg-white border-b border-slate-200 px-4 py-3 sticky top-0 z-30 flex items-center justify-between">
-    <div class="flex items-center space-x-2">
-      <div class="w-7 h-7 rounded-lg theme-purple text-white flex items-center justify-center font-bold text-xs">随访</div>
-      <div>
-        <h1 class="text-sm font-bold text-slate-800 leading-tight">护理队列评估与随访</h1>
-        <p class="text-[11px] text-emerald-600 font-medium">{{ isCloudConfigured ? '● 云端实时同步已连接' : '本地演示模式' }}</p>
-      </div>
-    </div>
-    <div class="flex items-center space-x-2">
-      <button v-if="!isPatientTokenLink && isAuthenticated" @click="togglePreviewMode"
-              class="text-xs px-2.5 py-1 rounded-full border border-purple-200 theme-purple-light font-medium">
-        {{ viewMode === 'researcher' ? '预览患者端' : '返回工作台' }}
-      </button>
-      <button v-if="!isPatientTokenLink && isAuthenticated && isCloudConfigured" @click="handleLogout"
-              class="text-xs text-slate-400 hover:text-slate-600 px-1">退出</button>
-    </div>
-  </header>
-
-  <!-- ==================== 场景 A：患者 / 家属微信填报端 ==================== -->
-  <main v-if="viewMode === 'patient'" class="flex-1 p-4">
-    <div v-if="patientLoading" class="text-center py-20 text-slate-400 text-sm">正在加载随访问卷...</div>
-
-    <div v-else-if="patientError" class="bg-white rounded-2xl p-6 text-center shadow-sm border border-slate-100 mt-6">
-      <div class="text-3xl mb-3">⚠️</div>
-      <h2 class="text-base font-bold text-slate-800 mb-2">无法打开随访问卷</h2>
-      <p class="text-sm text-slate-500">{{ patientError }}</p>
+    <!-- 全局顶部提示 Toast -->
+    <div v-if="toast.show"
+         :class="toast.type === 'error' ? 'bg-rose-600' : 'bg-slate-800'"
+         class="fixed top-4 left-1/2 -translate-x-1/2 z-50 text-white text-sm px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2 max-w-[92vw] transition-all">
+      <span v-if="toast.type === 'error'">⚠️</span>
+      <span v-else>✅</span>
+      <span class="truncate">{{ toast.message }}</span>
     </div>
 
-    <!-- 提交成功回执页 -->
-    <div v-else-if="patientSubmitted" class="space-y-4 mt-2">
-      <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 text-center">
-        <div class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-3 text-2xl font-bold">✓</div>
-        <h2 class="text-lg font-bold text-slate-800">填报已提交</h2>
-        <p class="text-xs text-slate-500 mt-1">已收到您本次的{{ surveyInfo.wave === '1m' ? '出院后 1 个月' : '出院后 3 个月' }}随访评估，研究护士将尽快在档案中核验。</p>
-        <div class="mt-3 inline-block bg-slate-100 text-slate-600 text-xs px-3 py-1 rounded-full font-mono">
-          受试者编号：{{ surveyInfo.study_code }}
-        </div>
-      </div>
-
-      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-100 space-y-4">
-        <div class="flex justify-between items-center border-b border-slate-100 pb-2">
-          <span class="text-sm font-bold text-slate-700">本次自评得分回执</span>
-          <span class="text-xs text-slate-400">{{ todayStr }}</span>
-        </div>
-        <div>
-          <div class="flex justify-between text-xs mb-1">
-            <span class="font-medium text-slate-700">EAT-10 吞咽筛查总分</span>
-            <span class="font-bold text-purple-700">{{ patientForm.eat10Total }} / 40 分</span>
-          </div>
-          <div class="w-full bg-slate-100 rounded-full h-2.5">
-            <div class="bg-purple-600 h-2.5 rounded-full" :style="{ width: Math.min(100, (patientForm.eat10Total/40)*100) + '%' }"></div>
-          </div>
-          <p class="text-[11px] text-slate-400 mt-1">{{ patientForm.eat10Total >= 3 ? '提示：存在一定吞咽不适风险，建议按康复指导安全进食。' : '吞咽功能自评良好。' }}</p>
-        </div>
-        <div>
-          <div class="flex justify-between text-xs mb-1">
-            <span class="font-medium text-slate-700">SARC-F 肌力与活动总分</span>
-            <span class="font-bold text-purple-700">{{ patientForm.sarcfTotal }} / 10 分</span>
-          </div>
-          <div class="w-full bg-slate-100 rounded-full h-2.5">
-            <div class="bg-indigo-600 h-2.5 rounded-full" :style="{ width: Math.min(100, (patientForm.sarcfTotal/10)*100) + '%' }"></div>
-          </div>
-          <p class="text-[11px] text-slate-400 mt-1">{{ patientForm.sarcfTotal >= 4 ? '提示：日常肌力与活动存在一定下降，注意防跌倒。' : '日常肌力与活动自评良好。' }}</p>
-        </div>
-      </div>
-    </div>
-
-    <!-- 分步填报问卷 -->
-    <div v-else class="space-y-4">
-      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
-        <div class="flex justify-between items-center text-xs text-purple-700 font-semibold mb-1">
-          <span>{{ surveyInfo.wave === '1m' ? '出院后 1 个月随访' : '出院后 3 个月随访' }} · {{ surveyInfo.study_code }}</span>
-          <span>第 {{ patientStep }} / 3 步</span>
-        </div>
-        <div class="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-          <div class="bg-purple-700 h-2 transition-all" :style="{ width: (patientStep / 3 * 100) + '%' }"></div>
-        </div>
-        <p class="text-xs text-slate-500 mt-2">请根据患者最近 1 周的真实日常情况作答，可由本人填写或家属代填（约 3 分钟）。</p>
-      </div>
-
-      <!-- 第 1 步：EAT-10 吞咽筛查 -->
-      <div v-if="patientStep === 1" class="space-y-3">
-        <h2 class="text-base font-bold text-slate-800 px-1">一、吞咽情况评估（EAT-10）</h2>
-        <div v-for="(q, idx) in eat10Questions" :key="idx" class="bg-white rounded-xl p-4 shadow-sm border border-slate-100">
-          <p class="text-sm font-semibold text-slate-800 mb-3">{{ idx + 1 }}. {{ q }}</p>
-          <div class="grid grid-cols-5 gap-1.5">
-            <button v-for="opt in eat10Options" :key="opt.val" type="button"
-                    @click="patientForm.eat10[idx] = opt.val"
-                    :class="patientForm.eat10[idx] === opt.val ? 'bg-purple-700 text-white border-purple-700 font-bold' : 'bg-slate-50 text-slate-600 border-slate-200'"
-                    class="py-2 px-1 rounded-lg border text-center transition">
-              <div class="text-sm">{{ opt.val }}分</div>
-              <div class="text-[10px] leading-tight mt-0.5">{{ opt.label }}</div>
-            </button>
-          </div>
-        </div>
-        <button @click="nextPatientStep(2)" class="w-full py-3.5 rounded-xl btn-primary font-bold text-sm shadow-md">
-          下一步：肌力与日常活动 →
-        </button>
-      </div>
-
-      <!-- 第 2 步：SARC-F 肌少症筛查 -->
-      <div v-if="patientStep === 2" class="space-y-3">
-        <h2 class="text-base font-bold text-slate-800 px-1">二、肌力与活动能力（SARC-F）</h2>
-        <div v-for="(q, idx) in sarcfQuestions" :key="idx" class="bg-white rounded-xl p-4 shadow-sm border border-slate-100">
-          <p class="text-sm font-semibold text-slate-800 mb-3">{{ idx + 1 }}. {{ q.title }}</p>
-          <div class="space-y-2">
-            <button v-for="opt in q.options" :key="opt.val" type="button"
-                    @click="patientForm.sarcf[idx] = opt.val"
-                    :class="patientForm.sarcf[idx] === opt.val ? 'bg-purple-50 border-purple-700 text-purple-900 font-semibold' : 'bg-white border-slate-200 text-slate-700'"
-                    class="w-full text-left px-3.5 py-2.5 rounded-xl border text-sm flex items-center justify-between">
-              <span>{{ opt.label }}</span>
-              <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">{{ opt.val }} 分</span>
-            </button>
-          </div>
-        </div>
-        <div class="flex space-x-3">
-          <button @click="patientStep = 1" class="w-1/3 py-3.5 rounded-xl bg-white border border-slate-300 text-slate-700 font-semibold text-sm">上一步</button>
-          <button @click="nextPatientStep(3)" class="w-2/3 py-3.5 rounded-xl btn-primary font-bold text-sm shadow-md">下一步：恢复近况 →</button>
-        </div>
-      </div>
-
-      <!-- 第 3 步：日常恢复与家属原话 -->
-      <div v-if="patientStep === 3" class="space-y-3">
-        <h2 class="text-base font-bold text-slate-800 px-1">三、近期恢复情况与补充说明</h2>
-        <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-100 space-y-3">
-          <label class="block text-sm font-semibold text-slate-800">1. 目前日常生活自理恢复程度</label>
-          <div class="space-y-2">
-            <button v-for="item in adlOptions" :key="item" type="button"
-                    @click="patientForm.adl = item"
-                    :class="patientForm.adl === item ? 'bg-purple-50 border-purple-700 text-purple-900 font-semibold' : 'bg-white border-slate-200 text-slate-700'"
-                    class="w-full text-left px-3.5 py-2.5 rounded-xl border text-sm">
-              {{ item }}
-            </button>
-          </div>
-        </div>
-
-        <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-100 space-y-2">
-          <label class="block text-sm font-semibold text-slate-800">2. 近期进食、行走或再次住院情况补充（选填）</label>
-          <textarea v-model="patientForm.quote" rows="3" placeholder="例如：喝水偶尔呛咳、走到小区门口中途需要歇一歇、或近期是否因肺部感染/跌倒再次就医..."
-                    class="w-full rounded-xl border border-slate-200 p-3 text-sm focus:outline-none focus:border-purple-600"></textarea>
-        </div>
-
-        <div class="flex space-x-3">
-          <button @click="patientStep = 2" class="w-1/3 py-3.5 rounded-xl bg-white border border-slate-300 text-slate-700 font-semibold text-sm">上一步</button>
-          <button @click="submitPatientSurvey" :disabled="submitting" class="w-2/3 py-3.5 rounded-xl btn-primary font-bold text-sm shadow-md">
-            {{ submitting ? '正在提交...' : '确认并提交答卷' }}
-          </button>
-        </div>
-      </div>
-    </div>
-  </main>
-
-  <!-- ==================== 场景 B：研究者登录门禁 ==================== -->
-  <main v-else-if="isCloudConfigured && !isAuthenticated" class="flex-1 p-6 flex flex-col justify-center">
-    <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 space-y-4">
-      <div class="text-center">
-        <div class="w-12 h-12 rounded-2xl theme-purple text-white flex items-center justify-center mx-auto mb-3 font-bold text-lg">研</div>
-        <h2 class="text-lg font-bold text-slate-800">研究者工作台登录</h2>
-        <p class="text-xs text-slate-400 mt-1">临床数据受访问权限保护，请使用研究者账号登录</p>
-      </div>
-      <div>
-        <label class="block text-xs font-medium text-slate-600 mb-1">研究者邮箱</label>
-        <input v-model="loginForm.email" type="email" placeholder="researcher@example.com" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" />
-      </div>
-      <div>
-        <label class="block text-xs font-medium text-slate-600 mb-1">登录密码</label>
-        <input v-model="loginForm.password" type="password" placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" />
-      </div>
-      <p v-if="loginError" class="text-xs text-rose-600">{{ loginError }}</p>
-      <button @click="handleLogin" class="w-full py-3 rounded-xl btn-primary font-bold text-sm">进入随访工作台</button>
-    </div>
-  </main>
-
-  <!-- ==================== 场景 C：研究者工作台主界面 ==================== -->
-  <main v-else class="flex-1 p-4 space-y-4">
-
-    <!-- TAB 1：随访工作台 -->
-    <div v-if="activeTab === 'workbench'" class="space-y-4">
-      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
-        <div class="flex justify-between items-center mb-3">
-          <h2 class="text-base font-bold text-slate-800">随访工作台</h2>
-          <span class="text-xs text-slate-400">{{ todayStr }}</span>
-        </div>
-        <div class="grid grid-cols-3 gap-2 text-center">
-          <div class="bg-amber-50 rounded-xl p-2.5 border border-amber-100">
-            <div class="text-lg font-extrabold text-amber-700">{{ stats.pendingVerify }}</div>
-            <div class="text-[11px] text-amber-800 font-medium">待核验</div>
-          </div>
-          <div class="bg-purple-50 rounded-xl p-2.5 border border-purple-100">
-            <div class="text-lg font-extrabold text-purple-700">{{ stats.pendingFollowup }}</div>
-            <div class="text-[11px] text-purple-800 font-medium">待随访</div>
-          </div>
-          <div class="bg-emerald-50 rounded-xl p-2.5 border border-emerald-100">
-            <div class="text-lg font-extrabold text-emerald-700">{{ stats.verified }}</div>
-            <div class="text-[11px] text-emerald-800 font-medium">已核验</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3">
-        <div class="flex justify-between items-center">
-          <div class="flex items-center space-x-2">
-            <h3 class="text-sm font-bold text-slate-800">近期随访与核验事项</h3>
-            <span class="text-[11px] px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 font-semibold">{{ actionItems.length }} 项待办</span>
-          </div>
-          <button @click="openNewPatientModal" class="px-3 py-1.5 rounded-xl btn-primary text-xs font-bold shadow-sm">
-            + 新建基线登记
-          </button>
-        </div>
-
-        <div v-if="actionItems.length === 0" class="text-center py-8 text-xs text-slate-400">
-          当前暂无待核验或超期随访事项，点击右上角可登记新入组患者。
-        </div>
-
-        <div v-for="item in actionItems" :key="item.followup.id" @click="openPatientDetail(item.patient.id)"
-             class="p-3 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-purple-50/50 transition cursor-pointer flex items-center justify-between">
+    <!-- =========================================================
+         场景 A：微信专属 Token 直达问卷模式 (?token=xxx)
+    ========================================================== -->
+    <template v-if="routeMode === 'token'">
+      <header class="bg-white border-b border-slate-100 px-4 py-3.5 sticky top-0 z-20 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-purple-600 text-white font-bold text-sm flex items-center justify-center shadow-sm">随访</div>
           <div>
-            <div class="flex items-center space-x-2">
-              <span class="text-sm font-bold text-slate-800">{{ item.patient.patient_alias }}</span>
-              <span class="text-[11px] font-mono text-slate-500">{{ item.patient.study_code }}</span>
-              <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-medium">
-                {{ item.followup.wave === '1m' ? '1个月随访' : '3个月随访' }}
-              </span>
-            </div>
-            <p class="text-xs text-slate-500 mt-1">
-              计划日期：{{ item.followup.due_date }}
-              <span v-if="item.followup.status === 'submitted'" class="text-amber-700 font-medium ml-1">· 患者已微信提交</span>
+            <h1 class="text-base font-bold text-slate-800 leading-tight">脑卒中患者康复随访</h1>
+            <p class="text-xs text-emerald-600 flex items-center gap-1 mt-0.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span> 免登录安全填报通道
             </p>
           </div>
-          <span :class="item.followup.status === 'submitted' ? 'bg-amber-100 text-amber-800' : 'bg-purple-100 text-purple-800'"
-                class="text-xs px-2.5 py-1 rounded-lg font-semibold shrink-0">
-            {{ item.followup.status === 'submitted' ? '待核验 →' : '去随访 →' }}
-          </span>
         </div>
-      </div>
+      </header>
 
-      <div class="grid grid-cols-2 gap-3">
-        <div @click="activeTab = 'archives'" class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 cursor-pointer">
-          <div class="text-sm font-bold text-slate-800">受试者档案</div>
-          <p class="text-xs text-slate-400 mt-1">共 {{ patients.length }} 份入组档案</p>
-          <p class="text-xs text-purple-700 font-semibold mt-3">查看档案与导出 →</p>
+      <main class="p-4 flex-1 pb-12">
+        <div v-if="tokenLoading" class="bg-white rounded-2xl p-8 text-center card-shadow mt-4">
+          <div class="animate-spin w-8 h-8 border-4 border-purple-600 border-t-transparent rounded-full mx-auto mb-3"></div>
+          <p class="text-sm text-slate-500">正在加载您的专属随访问卷...</p>
         </div>
-        <div @click="activeTab = 'sop'" class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 cursor-pointer">
-          <div class="text-sm font-bold text-slate-800">研究资料与口径</div>
-          <p class="text-xs text-slate-400 mt-1">量表细则、界值与字典</p>
-          <p class="text-xs text-purple-700 font-semibold mt-3">打开资料库 →</p>
-        </div>
-      </div>
-    </div>
 
-    <!-- TAB 2：受试者档案列表与去标识化导出 -->
-    <div v-if="activeTab === 'archives'" class="space-y-3">
-      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3">
-        <div class="flex justify-between items-center">
-          <h2 class="text-base font-bold text-slate-800">受试者档案（{{ filteredPatients.length }}）</h2>
-          <button @click="showExportPreview = true" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-sm">
-            去标识化导出 Excel
+        <div v-else-if="tokenError" class="bg-white rounded-2xl p-6 text-center card-shadow mt-4">
+          <div class="text-3xl mb-2">🔗</div>
+          <h2 class="text-base font-bold text-slate-800 mb-1">随访链接无效或已过期</h2>
+          <p class="text-sm text-slate-500 mb-4">{{ tokenError }}</p>
+          <button @click="switchToLoginHome" class="px-5 py-2.5 bg-purple-600 text-white text-sm font-medium rounded-xl">
+            使用研究编号与随访码登录
           </button>
         </div>
-        <input v-model="searchQuery" type="text" placeholder="按研究编号、备注或脑干受累搜索..."
-               class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-purple-600" />
-      </div>
 
-      <div v-for="p in filteredPatients" :key="p.id" @click="openPatientDetail(p.id)"
-           class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-2 cursor-pointer">
-        <div class="flex justify-between items-start">
-          <div>
-            <div class="flex items-center space-x-2">
-              <span class="text-sm font-bold text-slate-800">{{ p.patient_alias }}</span>
-              <span class="text-xs font-mono text-slate-500">{{ p.study_code }}</span>
-              <span v-if="p.brainstem_involved" class="text-[10px] px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-semibold">脑干受累</span>
+        <div v-else-if="activePatientFollowup">
+          <patient-questionnaire-form
+            :followup="activePatientFollowup"
+            :study-id="activePatientFollowup.study_id"
+            :show-back="false"
+            @submitted="onTokenFollowupSubmitted"
+          />
+        </div>
+      </main>
+    </template>
+
+    <!-- =========================================================
+         场景 B：双入口登录页（研究者登录 / 受试者与家属随访登录）
+    ========================================================== -->
+    <template v-else-if="!researcherSession && !patientPortalData">
+      <div class="flex-1 flex flex-col justify-center px-4 py-8">
+        <div class="bg-white rounded-3xl p-6 sm:p-8 card-shadow border border-slate-100">
+          <!-- 品牌标题 -->
+          <div class="flex items-center gap-3 mb-6">
+            <div class="w-11 h-11 rounded-2xl bg-purple-600 text-white font-bold text-base flex items-center justify-center shadow-sm">
+              随访
             </div>
-            <p class="text-xs text-slate-400 mt-0.5">{{ p.sex }} · {{ p.age }}岁 · 入组 {{ p.enroll_date }}</p>
-          </div>
-          <span class="text-xs text-purple-700 font-semibold">详情 →</span>
-        </div>
-        <div class="flex flex-wrap gap-1.5 pt-1">
-          <span class="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-            t0 握力 {{ p.baseline?.grip_kg ?? '-' }}kg / 小腿 {{ p.baseline?.calf_cm ?? '-' }}cm
-          </span>
-          <span class="text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-            {{ p.baseline?.high_risk_no_drink ? '呛咳高风险未饮水' : ('SSA ' + (p.baseline?.ssa_score ?? '-') + '分') }}
-          </span>
-        </div>
-      </div>
-    </div>
-
-    <!-- TAB 3：研究资料与口径问答 -->
-    <div v-if="activeTab === 'sop'" class="space-y-3">
-      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-2">
-        <h2 class="text-base font-bold text-slate-800">研究资料与判定口径库</h2>
-        <p class="text-xs text-slate-500">遇到量表评分或指标界值疑问时，可随时查阅本研究方案口径。</p>
-        <input v-model="sopQuery" type="text" placeholder="输入关键词检索，如：握力、呛咳、EAT-10、R语言..."
-               class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-purple-600" />
-      </div>
-
-      <div v-for="doc in filteredSopDocs" :key="doc.id" class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-2">
-        <div class="flex justify-between items-center">
-          <span class="text-sm font-bold text-slate-800">{{ doc.title }}</span>
-          <span class="text-[11px] px-2 py-0.5 rounded bg-purple-50 text-purple-700 font-mono">{{ doc.version }}</span>
-        </div>
-        <pre class="text-xs text-slate-600 whitespace-pre-wrap font-sans leading-relaxed bg-slate-50 p-3 rounded-xl">{{ doc.content }}</pre>
-      </div>
-    </div>
-  </main>
-
-  <!-- ==================== 弹窗 1：新建受试者与 t0 基线登记 ==================== -->
-  <div v-if="showNewModal" class="fixed inset-0 bg-black/50 z-40 flex items-end sm:items-center justify-center">
-    <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-2xl max-h-[90vh] overflow-y-auto p-5 space-y-4">
-      <div class="flex justify-between items-center border-b border-slate-100 pb-3">
-        <h3 class="text-base font-bold text-slate-800">新建入组与 t0 基线评估（72h内）</h3>
-        <button @click="showNewModal = false" class="text-slate-400 text-lg font-bold px-2">✕</button>
-      </div>
-
-      <div class="grid grid-cols-2 gap-3 text-xs">
-        <div>
-          <label class="font-semibold text-slate-700">研究编号 *</label>
-          <input v-model="newForm.study_code" placeholder="如 S2026-012" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200" />
-        </div>
-        <div>
-          <label class="font-semibold text-slate-700">床号/备注（导出自动剔除）*</label>
-          <input v-model="newForm.patient_alias" placeholder="如 15床 李某某" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200" />
-        </div>
-        <div>
-          <label class="font-semibold text-slate-700">入组日期 *</label>
-          <input v-model="newForm.enroll_date" type="date" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200" />
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="font-semibold text-slate-700">性别</label>
-            <select v-model="newForm.sex" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200 bg-white">
-              <option value="男">男</option>
-              <option value="女">女</option>
-            </select>
-          </div>
-          <div>
-            <label class="font-semibold text-slate-700">年龄</label>
-            <input v-model.number="newForm.age" type="number" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200" />
-          </div>
-        </div>
-      </div>
-
-      <div class="bg-slate-50 p-3 rounded-xl space-y-2 text-xs">
-        <label class="flex items-center space-x-2 font-semibold text-slate-800">
-          <input type="checkbox" v-model="newForm.brainstem_involved" class="rounded text-purple-700" />
-          <span>影像学提示病灶累及脑干</span>
-        </label>
-        <input v-model="newForm.lesion_note" placeholder="病灶具体部位说明（如延髓背外侧/脑桥）" class="w-full p-2 rounded-lg border border-slate-200 bg-white" />
-      </div>
-
-      <div class="space-y-3 text-xs">
-        <h4 class="font-bold text-slate-800 border-l-4 border-purple-700 pl-2">人体测量与肌少症相关指标</h4>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="text-slate-600">身高 (cm)</label>
-            <input v-model.number="newForm.height_cm" type="number" step="0.1" class="w-full mt-1 p-2 rounded-xl border border-slate-200" />
-          </div>
-          <div>
-            <label class="text-slate-600">体重 (kg)</label>
-            <input v-model.number="newForm.weight_kg" type="number" step="0.1" class="w-full mt-1 p-2 rounded-xl border border-slate-200" />
-          </div>
-          <div>
-            <label class="text-slate-600">最大握力 (kg)</label>
-            <input v-model.number="newForm.grip_kg" type="number" step="0.1" class="w-full mt-1 p-2 rounded-xl border border-slate-200" />
-          </div>
-          <div>
-            <label class="text-slate-600">小腿围 (cm)</label>
-            <input v-model.number="newForm.calf_cm" type="number" step="0.1" class="w-full mt-1 p-2 rounded-xl border border-slate-200" />
-          </div>
-        </div>
-      </div>
-
-      <div class="space-y-3 text-xs">
-        <h4 class="font-bold text-slate-800 border-l-4 border-purple-700 pl-2">床旁护理评估量表</h4>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="text-slate-600">洼田饮水试验 (1-5级)</label>
-            <select v-model.number="newForm.wst_grade" class="w-full mt-1 p-2 rounded-xl border border-slate-200 bg-white">
-              <option :value="null">未测/不适用</option>
-              <option v-for="g in [1,2,3,4,5]" :key="g" :value="g">{{ g }} 级</option>
-            </select>
-          </div>
-          <div>
-            <label class="text-slate-600">SSA 吞咽总分</label>
-            <input v-model.number="newForm.ssa_score" :disabled="newForm.high_risk_no_drink" type="number" placeholder="18-46分"
-                   class="w-full mt-1 p-2 rounded-xl border border-slate-200 disabled:bg-slate-100" />
-          </div>
-          <div>
-            <label class="text-slate-600">NRS-2002 营养评分</label>
-            <input v-model.number="newForm.nrs2002_score" type="number" placeholder="0-7分" class="w-full mt-1 p-2 rounded-xl border border-slate-200" />
-          </div>
-          <div>
-            <label class="text-slate-600">Barthel 指数</label>
-            <input v-model.number="newForm.barthel_score" type="number" placeholder="0-100分" class="w-full mt-1 p-2 rounded-xl border border-slate-200" />
-          </div>
-        </div>
-        <label class="flex items-center space-x-2 text-rose-700 font-medium bg-rose-50 p-2.5 rounded-xl">
-          <input type="checkbox" v-model="newForm.high_risk_no_drink" class="rounded" />
-          <span>呛咳高风险，依伦理与安全规范未强行饮水</span>
-        </label>
-        <textarea v-model="newForm.t0_notes" rows="2" placeholder="基线评估补充备注..." class="w-full p-2.5 rounded-xl border border-slate-200"></textarea>
-      </div>
-
-      <button @click="saveNewPatient" class="w-full py-3.5 rounded-xl btn-primary font-bold text-sm shadow-md">
-        保存基线并自动生成 1m / 3m 随访计划
-      </button>
-    </div>
-  </div>
-
-  <!-- ==================== 弹窗 2：单份受试者档案详情与随访核验 ==================== -->
-  <div v-if="selectedPatient" class="fixed inset-0 bg-slate-50 z-40 overflow-y-auto pb-10">
-    <div class="max-w-md mx-auto min-h-screen bg-slate-50">
-      <div class="bg-white border-b border-slate-200 px-4 py-3 sticky top-0 z-10 flex items-center justify-between">
-        <button @click="selectedPatient = null" class="text-sm font-bold text-purple-700">← 返回</button>
-        <span class="text-sm font-bold text-slate-800">{{ selectedPatient.patient_alias }} · {{ selectedPatient.study_code }}</span>
-        <span class="text-[11px] font-mono text-slate-400">{{ selectedPatient.deid_code }}</span>
-      </div>
-
-      <div class="p-4 space-y-4">
-        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3">
-          <div class="flex justify-between items-center">
-            <h3 class="text-sm font-bold text-slate-800">住院基线指标（t0）</h3>
-            <span class="text-xs px-2 py-0.5 rounded bg-purple-50 text-purple-700 font-semibold">
-              {{ selectedPatient.baseline?.sarcopenia_flag || '待评估' }}
-            </span>
-          </div>
-          <div class="grid grid-cols-3 gap-2 text-center text-xs">
-            <div class="bg-slate-50 p-2 rounded-xl">
-              <div class="text-slate-400">BMI</div>
-              <div class="font-bold text-slate-800 mt-0.5">{{ selectedPatient.baseline?.bmi || '-' }}</div>
+            <div>
+              <h1 class="text-lg font-bold text-slate-800">护理队列评估与随访系统</h1>
+              <p class="text-xs text-slate-400 mt-0.5">脑卒中吞咽障碍与肌少症纵向随访平台</p>
             </div>
-            <div class="bg-slate-50 p-2 rounded-xl">
-              <div class="text-slate-400">握力</div>
-              <div class="font-bold text-slate-800 mt-0.5">{{ selectedPatient.baseline?.grip_kg || '-' }} kg</div>
+          </div>
+
+          <!-- 双身份切换标签 -->
+          <div class="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-2xl mb-6">
+            <button
+              type="button"
+              @click="loginTab = 'patient'"
+              :class="loginTab === 'patient' ? 'bg-white text-purple-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-800'"
+              class="py-2.5 px-3 rounded-xl text-sm transition-all flex items-center justify-center gap-1.5">
+              <span>🧑‍⚕️</span> 受试者/家属随访
+            </button>
+            <button
+              type="button"
+              @click="loginTab = 'researcher'"
+              :class="loginTab === 'researcher' ? 'bg-white text-purple-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-800'"
+              class="py-2.5 px-3 rounded-xl text-sm transition-all flex items-center justify-center gap-1.5">
+              <span>🔐</span> 研究者登录
+            </button>
+          </div>
+
+          <!-- 入口 1：受试者 / 家属登录表单 -->
+          <form v-if="loginTab === 'patient'" @submit.prevent="handlePatientLogin" class="space-y-4">
+            <div class="bg-purple-50/70 border border-purple-100 rounded-2xl p-3.5 text-xs text-purple-900 leading-relaxed">
+              请对照出院随访提醒卡，输入您的<strong>研究编号</strong>与<strong>4位数字随访码</strong>即可进入个人随访页面填写问卷。
             </div>
-            <div class="bg-slate-50 p-2 rounded-xl">
-              <div class="text-slate-400">小腿围</div>
-              <div class="font-bold text-slate-800 mt-0.5">{{ selectedPatient.baseline?.calf_cm || '-' }} cm</div>
+
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1.5">研究编号</label>
+              <input
+                v-model.trim="patientLoginForm.studyId"
+                type="text"
+                required
+                placeholder="例如：S2026-001"
+                class="w-full px-4 py-3 text-base rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-100 uppercase"
+              />
             </div>
-            <div class="bg-slate-50 p-2 rounded-xl">
-              <div class="text-slate-400">洼田 / SSA</div>
-              <div class="font-bold text-slate-800 mt-0.5">
-                {{ selectedPatient.baseline?.high_risk_no_drink ? '高风险未饮' : ((selectedPatient.baseline?.wst_grade || '-') + '级 / ' + (selectedPatient.baseline?.ssa_score || '-') + '分') }}
+
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1.5">4位数字随访码</label>
+              <input
+                v-model.trim="patientLoginForm.accessCode"
+                type="text"
+                inputmode="numeric"
+                maxlength="4"
+                required
+                placeholder="请输入4位数字，如 4829"
+                class="w-full px-4 py-3 text-base tracking-widest rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-100"
+              />
+            </div>
+
+            <button
+              type="submit"
+              :disabled="loginLoading"
+              class="w-full py-3.5 bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white font-semibold text-base rounded-xl shadow-sm transition-colors disabled:opacity-50 mt-2">
+              {{ loginLoading ? '正在验证信息...' : '进入我的随访问卷' }}
+            </button>
+          </form>
+
+          <!-- 入口 2：研究者账号登录表单 -->
+          <form v-else @submit.prevent="handleResearcherLogin" class="space-y-4">
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1.5">研究者邮箱</label>
+              <input
+                v-model.trim="researcherLoginForm.email"
+                type="email"
+                required
+                placeholder="请输入研究者账号邮箱"
+                class="w-full px-4 py-3 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-100"
+              />
+            </div>
+
+            <div>
+              <label class="block text-sm font-semibold text-slate-700 mb-1.5">登录密码</label>
+              <input
+                v-model="researcherLoginForm.password"
+                type="password"
+                required
+                placeholder="请输入密码"
+                class="w-full px-4 py-3 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-100"
+              />
+            </div>
+
+            <button
+              type="submit"
+              :disabled="loginLoading"
+              class="w-full py-3.5 bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white font-semibold text-sm rounded-xl shadow-sm transition-colors disabled:opacity-50 mt-2">
+              {{ loginLoading ? '正在登录...' : '登录研究者工作台' }}
+            </button>
+          </form>
+        </div>
+
+        <p class="text-center text-xs text-slate-400 mt-5">
+          临床研究数据加密传输 · 严格遵循受试者隐私与去标识化规范
+        </p>
+      </div>
+    </template>
+
+    <!-- =========================================================
+         场景 C：受试者 / 家属个人随访中心（编号+随访码登录后 / 预览模式）
+    ========================================================== -->
+    <template v-else-if="patientPortalData">
+      <header class="bg-white border-b border-slate-100 px-4 py-3.5 sticky top-0 z-20 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-purple-600 text-white font-bold text-sm flex items-center justify-center">随访</div>
+          <div>
+            <h1 class="text-base font-bold text-slate-800 leading-tight">
+              {{ isPreviewPatientMode ? '患者端界面预览' : '我的康复随访中心' }}
+            </h1>
+            <p class="text-xs text-slate-500 mt-0.5">
+              研究编号：<span class="font-semibold text-purple-700">{{ patientPortalData.patient.study_id }}</span>
+            </p>
+          </div>
+        </div>
+        <button
+          @click="exitPatientPortal"
+          class="text-xs px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium">
+          {{ isPreviewPatientMode ? '返回工作台' : '退出登录' }}
+        </button>
+      </header>
+
+      <main class="p-4 flex-1 pb-12">
+        <!-- 如果正在填写某次随访问卷 -->
+        <div v-if="selectedPortalFollowup">
+          <patient-questionnaire-form
+            :followup="selectedPortalFollowup"
+            :study-id="patientPortalData.patient.study_id"
+            :show-back="true"
+            :is-preview="isPreviewPatientMode"
+            @back="selectedPortalFollowup = null"
+            @submitted="onPortalFollowupSubmitted"
+          />
+        </div>
+
+        <!-- 否则展示患者的随访任务列表 -->
+        <div v-else class="space-y-4">
+          <div class="bg-white rounded-2xl p-4 card-shadow border border-slate-100">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-sm font-bold text-slate-800">随访填写说明</span>
+              <span class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">云端已连接</span>
+            </div>
+            <p class="text-sm text-slate-600 leading-relaxed">
+              您好！感谢您参与本研究。请在对应随访时间点点击下方卡片，完成<strong>吞咽情况（EAT-10）</strong>与<strong>日常肌力活动（SARC-F）</strong>评估（约需 3–5 分钟）。
+            </p>
+          </div>
+
+          <div v-for="fu in patientPortalData.followups" :key="fu.id"
+               class="bg-white rounded-2xl p-5 card-shadow border border-slate-100 transition-all">
+            <div class="flex items-start justify-between gap-2 mb-3">
+              <div>
+                <span class="inline-block text-xs font-bold px-2.5 py-0.5 rounded-md bg-purple-50 text-purple-700 mb-1.5">
+                  {{ fu.timepoint === '1m' ? '发病后 1 个月随访' : '发病后 3 个月随访' }}
+                </span>
+                <h3 class="text-base font-bold text-slate-800">
+                  {{ fu.timepoint === '1m' ? '第一次定期随访（1m）' : '第二次定期随访（3m）' }}
+                </h3>
+                <p class="text-xs text-slate-500 mt-1">计划随访日期：{{ fu.due_date || '待定' }}</p>
+              </div>
+
+              <span v-if="fu.status === 'verified'"
+                    class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 shrink-0">
+                已完成核验
+              </span>
+              <span v-else-if="fu.status === 'submitted'"
+                    class="px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 shrink-0">
+                已提交·待核验
+              </span>
+              <span v-else
+                    class="px-3 py-1 rounded-full text-xs font-semibold bg-purple-100 text-purple-700 shrink-0">
+                待填写
+              </span>
+            </div>
+
+            <!-- 已填写得分摘要 -->
+            <div v-if="fu.status !== 'pending'" class="bg-slate-50 rounded-xl p-3 mb-3 text-xs text-slate-600 flex items-center justify-between">
+              <span>EAT-10 吞咽总分：<strong>{{ fu.eat10_total ?? '-' }}</strong> 分</span>
+              <span>SARC-F 肌少症总分：<strong>{{ fu.sarcf_total ?? '-' }}</strong> 分</span>
+            </div>
+
+            <button
+              v-if="fu.status === 'pending'"
+              @click="selectedPortalFollowup = fu"
+              class="w-full py-3 bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold rounded-xl shadow-sm">
+              立即填写本次问卷 →
+            </button>
+            <button
+              v-else-if="fu.status === 'submitted'"
+              @click="selectedPortalFollowup = fu"
+              class="w-full py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 text-sm font-medium rounded-xl border border-amber-200">
+              查看或修改已提交问卷
+            </button>
+            <div v-else class="text-center text-xs text-emerald-700 bg-emerald-50/60 py-2 rounded-xl">
+              本次随访已由研究护士核验归档，感谢您的配合！
+            </div>
+          </div>
+        </div>
+      </main>
+    </template>
+
+    <!-- =========================================================
+         场景 D：研究者工作台主界面（已登录 researcherSession）
+    ========================================================== -->
+    <template v-else>
+      <!-- 顶部栏 -->
+      <header class="bg-white border-b border-slate-100 px-4 py-3 sticky top-0 z-20 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-purple-600 text-white font-bold text-sm flex items-center justify-center shadow-sm">随访</div>
+          <div>
+            <h1 class="text-base font-bold text-slate-800 leading-tight">护理队列评估与随访</h1>
+            <p class="text-xs text-emerald-600 flex items-center gap-1 mt-0.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span> 云端实时同步已连接
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button
+            @click="openPreviewPatientPortal"
+            class="px-3 py-1.5 rounded-full bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-medium transition-colors">
+            预览患者端
+          </button>
+          <button
+            @click="handleResearcherLogout"
+            class="text-xs text-slate-500 hover:text-slate-800 px-2 py-1.5">
+            退出
+          </button>
+        </div>
+      </header>
+
+      <!-- 主内容区 -->
+      <main class="flex-1 p-4 pb-24 space-y-4">
+        <!-- TAB 1: 随访工作台 -->
+        <template v-if="activeTab === 'dashboard'">
+          <!-- 统计概览卡片 -->
+          <section class="bg-white rounded-2xl p-4 card-shadow">
+            <div class="flex items-center justify-between mb-3.5">
+              <h2 class="text-base font-bold text-slate-800">随访工作台</h2>
+              <span class="text-xs text-slate-400">{{ todayStr }}</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2.5">
+              <div @click="activeTab = 'patients'" class="bg-amber-50/80 rounded-2xl p-3.5 text-center cursor-pointer hover:bg-amber-100/70 transition-colors">
+                <div class="text-2xl font-bold text-amber-700">{{ stats.submittedCount }}</div>
+                <div class="text-xs text-amber-800/80 mt-1">待核验</div>
+              </div>
+              <div @click="activeTab = 'patients'" class="bg-purple-50/80 rounded-2xl p-3.5 text-center cursor-pointer hover:bg-purple-100/70 transition-colors">
+                <div class="text-2xl font-bold text-purple-700">{{ stats.pendingCount }}</div>
+                <div class="text-xs text-purple-800/80 mt-1">待随访</div>
+              </div>
+              <div @click="activeTab = 'patients'" class="bg-emerald-50/80 rounded-2xl p-3.5 text-center cursor-pointer hover:bg-emerald-100/70 transition-colors">
+                <div class="text-2xl font-bold text-emerald-700">{{ stats.verifiedCount }}</div>
+                <div class="text-xs text-emerald-800/80 mt-1">已核验</div>
               </div>
             </div>
-            <div class="bg-slate-50 p-2 rounded-xl">
-              <div class="text-slate-400">NRS-2002</div>
-              <div class="font-bold text-slate-800 mt-0.5">{{ selectedPatient.baseline?.nrs2002_score ?? '-' }} 分</div>
+          </section>
+
+          <!-- 近期随访与核验事项 -->
+          <section class="bg-white rounded-2xl p-4 card-shadow">
+            <div class="flex items-center justify-between mb-3.5">
+              <div class="flex items-center gap-2">
+                <h2 class="text-base font-bold text-slate-800">近期随访与核验事项</h2>
+                <span class="text-xs px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 font-medium">
+                  {{ todoItems.length }} 项待办
+                </span>
+              </div>
+              <button
+                @click="openNewBaselineModal"
+                class="px-3.5 py-2 rounded-full bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-sm transition-colors">
+                + 新建基线登记
+              </button>
             </div>
-            <div class="bg-slate-50 p-2 rounded-xl">
-              <div class="text-slate-400">Barthel</div>
-              <div class="font-bold text-slate-800 mt-0.5">{{ selectedPatient.baseline?.barthel_score ?? '-' }} 分</div>
+
+            <div v-if="todoItems.length === 0" class="py-8 text-center text-xs text-slate-400">
+              当前暂无待核验或近期到期随访事项，点击右上角可登记新入组患者。
+            </div>
+
+            <div v-else class="space-y-2.5">
+              <div v-for="item in todoItems" :key="item.followup.id"
+                   @click="openPatientDetail(item.patient)"
+                   class="p-3.5 rounded-xl border border-slate-100 hover:border-purple-200 bg-slate-50/50 flex items-center justify-between cursor-pointer transition-all">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-bold text-sm text-slate-800">{{ item.patient.study_id }}</span>
+                    <span class="text-xs text-slate-500">{{ item.patient.bed_note }}</span>
+                    <span class="text-xs px-2 py-0.5 rounded bg-purple-100 text-purple-700 font-medium">
+                      {{ item.followup.timepoint === '1m' ? '1个月随访' : '3个月随访' }}
+                    </span>
+                  </div>
+                  <p class="text-xs text-slate-400 mt-1">计划日期：{{ item.followup.due_date }}</p>
+                </div>
+                <div>
+                  <span v-if="item.followup.status === 'submitted'"
+                        class="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
+                    去核验 →
+                  </span>
+                  <span v-else
+                        class="px-2.5 py-1 rounded-full text-xs font-semibold bg-purple-100 text-purple-700">
+                    去随访 →
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 底部双快捷卡片 -->
+          <section class="grid grid-cols-2 gap-3">
+            <div @click="activeTab = 'patients'" class="bg-white rounded-2xl p-4 card-shadow cursor-pointer hover:border-purple-200 border border-transparent transition-all">
+              <h3 class="text-sm font-bold text-slate-800">受试者档案</h3>
+              <p class="text-xs text-slate-400 mt-1">共 {{ patients.length }} 份入组档案</p>
+              <div class="text-xs font-semibold text-purple-700 mt-3">查看档案与导出 →</div>
+            </div>
+            <div @click="activeTab = 'sop'" class="bg-white rounded-2xl p-4 card-shadow cursor-pointer hover:border-purple-200 border border-transparent transition-all">
+              <h3 class="text-sm font-bold text-slate-800">研究资料与口径</h3>
+              <p class="text-xs text-slate-400 mt-1">量表细则、界值与字典</p>
+              <div class="text-xs font-semibold text-purple-700 mt-3">打开资料库 →</div>
+            </div>
+          </section>
+        </template>
+
+        <!-- TAB 2: 受试者档案 -->
+        <template v-else-if="activeTab === 'patients'">
+          <section class="bg-white rounded-2xl p-4 card-shadow">
+            <div class="flex items-center justify-between gap-2 mb-3.5">
+              <h2 class="text-base font-bold text-slate-800">受试者档案（{{ filteredPatients.length }}）</h2>
+              <button
+                @click="exportDeidentifiedExcel"
+                class="px-3.5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors flex items-center gap-1">
+                去标识化导出 Excel
+              </button>
+            </div>
+            <input
+              v-model.trim="searchQuery"
+              type="text"
+              placeholder="按研究编号、备注或脑干受累搜索..."
+              class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500"
+            />
+          </section>
+
+          <div v-if="filteredPatients.length === 0" class="bg-white rounded-2xl p-10 text-center card-shadow text-xs text-slate-400">
+            暂无匹配的受试者档案，可在工作台点击“+ 新建基线登记”录入。
+          </div>
+
+          <div v-else class="space-y-3">
+            <div v-for="p in filteredPatients" :key="p.id"
+                 @click="openPatientDetail(p)"
+                 class="bg-white rounded-2xl p-4 card-shadow border border-slate-100 hover:border-purple-200 cursor-pointer transition-all">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-base font-bold text-slate-800">{{ p.study_id }}</span>
+                    <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">{{ p.bed_note }}</span>
+                    <span class="text-xs text-slate-500">{{ p.gender }} · {{ p.age }}岁</span>
+                    <span v-if="p.brainstem_involved" class="text-xs px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-medium">
+                      脑干受累{{ p.brainstem_location ? '：' + p.brainstem_location : '' }}
+                    </span>
+                  </div>
+                  <div class="text-xs text-slate-500 mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                    <span>入组：{{ p.enroll_date }}</span>
+                    <span>随访码：<strong class="text-purple-700 font-mono">{{ p.access_code || '----' }}</strong></span>
+                    <span v-if="p.baseline">BMI：{{ p.baseline.bmi || '-' }}</span>
+                    <span v-if="p.baseline">握力：{{ p.baseline.grip_strength ?? '-' }}kg</span>
+                    <span v-if="p.baseline">小腿围：{{ p.baseline.calf_circumference ?? '-' }}cm</span>
+                  </div>
+                </div>
+                <span class="text-purple-600 text-xs font-semibold shrink-0">详情 →</span>
+              </div>
+
+              <!-- 随访进度条 -->
+              <div class="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-100">
+                <div v-for="fu in p.followups" :key="fu.id"
+                     class="flex items-center justify-between bg-slate-50 px-3 py-1.5 rounded-lg text-xs">
+                  <span class="font-medium text-slate-700">{{ fu.timepoint === '1m' ? '1m 随访' : '3m 随访' }}</span>
+                  <span :class="statusBadgeClass(fu.status)" class="px-2 py-0.5 rounded-full text-[11px] font-semibold">
+                    {{ statusLabel(fu.status) }}
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
-          <p v-if="selectedPatient.baseline?.t0_notes" class="text-xs text-slate-500 bg-slate-50 p-2.5 rounded-xl">
-            基线备注：{{ selectedPatient.baseline.t0_notes }}
+        </template>
+
+        <!-- TAB 3: 研究资料与口径 -->
+        <template v-else-if="activeTab === 'sop'">
+          <section class="bg-white rounded-2xl p-4 card-shadow space-y-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-800">标准操作规程（SOP）与界值字典</h2>
+              <p class="text-xs text-slate-400 mt-0.5">用于床旁基线采集质控与纵向统计口径核对</p>
+            </div>
+
+            <div class="space-y-3 text-xs leading-relaxed text-slate-600">
+              <div class="p-3.5 rounded-xl bg-purple-50/60 border border-purple-100">
+                <h3 class="font-bold text-purple-900 text-sm mb-1">1. 患者自助登录与双轨随访说明</h3>
+                <p>系统主网址：<span class="font-mono text-purple-700 break-all">{{ appOriginUrl }}</span></p>
+                <p class="mt-1">患者或家属打开主网址后，切换到<strong>“受试者/家属随访”</strong>标签，输入<strong>研究编号</strong>与系统自动生成的<strong>4位随访码</strong>即可进入个人随访中心；也可直接使用研究者复制的微信专属免密链接（<span class="font-mono">?token=...</span>）一键打开。</p>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+                <h3 class="font-bold text-slate-800 text-sm mb-1">2. 肌少症筛查界值（AWGS 2019 标准）</h3>
+                <ul class="list-disc pl-4 space-y-1">
+                  <li><strong>最大握力</strong>：男性 &lt; 28.0 kg，女性 &lt; 18.0 kg 提示肌力下降。</li>
+                  <li><strong>小腿围</strong>：男性 &lt; 34.0 cm，女性 &lt; 33.0 cm 提示肌肉量减少筛查阳性。</li>
+                  <li><strong>SARC-F 问卷（随访）</strong>：共 5 题（0–10 分），总分 ≥ 4 分提示肌少症高风险。</li>
+                </ul>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+                <h3 class="font-bold text-slate-800 text-sm mb-1">3. 吞咽功能与伦理安全红线</h3>
+                <ul class="list-disc pl-4 space-y-1">
+                  <li><strong>基线饮水安全</strong>：意识障碍、严重构音障碍或呛咳高风险患者，依伦理与临床安全规范<strong>不强行饮水</strong>，勾选对应伦理豁免项即可跳过饮水试验。</li>
+                  <li><strong>EAT-10 问卷（随访）</strong>：共 10 题（0–40 分），总分 ≥ 3 分提示存在吞咽障碍风险。</li>
+                </ul>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+                <h3 class="font-bold text-slate-800 text-sm mb-1">4. 去标识化导出变量字典（适配 R 语言）</h3>
+                <p>导出 Excel 时自动剥离 <span class="font-mono">bed_note</span>（床号/姓名）与 <span class="font-mono">access_code</span>，生成以 <span class="font-mono">deid_id</span>（如 DEID-001）为主键的纵向宽表，包含 <span class="font-mono">t0_*</span> 基线变量、<span class="font-mono">m1_*</span> 与 <span class="font-mono">m3_*</span> 随访得分及复合不良结局指标。</p>
+              </div>
+            </div>
+          </section>
+        </template>
+      </main>
+
+      <!-- 底部固定导航栏 -->
+      <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 max-w-2xl w-full bg-white border-t border-slate-100 grid grid-cols-3 py-2 z-20">
+        <button @click="activeTab = 'dashboard'" :class="activeTab === 'dashboard' ? 'tab-active' : 'text-slate-400'"
+                class="flex flex-col items-center justify-center gap-0.5 text-xs py-1">
+          <span class="text-base">📋</span>
+          <span>工作台</span>
+        </button>
+        <button @click="activeTab = 'patients'" :class="activeTab === 'patients' ? 'tab-active' : 'text-slate-400'"
+                class="flex flex-col items-center justify-center gap-0.5 text-xs py-1">
+          <span class="text-base">🗂️</span>
+          <span>受试者档案</span>
+        </button>
+        <button @click="activeTab = 'sop'" :class="activeTab === 'sop' ? 'tab-active' : 'text-slate-400'"
+                class="flex flex-col items-center justify-center gap-0.5 text-xs py-1">
+          <span class="text-base">📖</span>
+          <span>研究资料</span>
+        </button>
+      </nav>
+    </template>
+
+    <!-- =========================================================
+         弹窗 1：新建基线登记（t0）
+    ========================================================== -->
+    <div v-if="showBaselineModal" class="fixed inset-0 bg-slate-900/50 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto p-5 shadow-xl">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100 sticky top-0 bg-white z-10">
+          <h3 class="text-base font-bold text-slate-800">新建入组基线登记（t0）</h3>
+          <button @click="showBaselineModal = false" class="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-500 text-lg">✕</button>
+        </div>
+
+        <form @submit.prevent="saveBaselineRecord" class="space-y-4 mt-4">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">研究编号 *</label>
+              <input v-model.trim="baselineForm.study_id" type="text" required placeholder="如 S2026-001"
+                     class="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-200 focus:border-purple-500 focus:outline-none uppercase" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">床号/备注（导出自动剔除） *</label>
+              <input v-model.trim="baselineForm.bed_note" type="text" required placeholder="如 15床 张三"
+                     class="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-200 focus:border-purple-500 focus:outline-none" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">入组日期 *</label>
+              <input v-model="baselineForm.enroll_date" type="date" required
+                     class="w-full px-2.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:border-purple-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">性别</label>
+              <select v-model="baselineForm.gender" class="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-200 bg-white">
+                <option value="男">男</option>
+                <option value="女">女</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">年龄</label>
+              <input v-model.number="baselineForm.age" type="number" min="18" max="120" placeholder="岁"
+                     class="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-200 focus:border-purple-500 focus:outline-none" />
+            </div>
+          </div>
+
+          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-100 space-y-2">
+            <label class="flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
+              <input v-model="baselineForm.brainstem_involved" type="checkbox" class="w-4 h-4 rounded text-purple-600" />
+              <span>影像学提示病灶累及脑干</span>
+            </label>
+            <input v-if="baselineForm.brainstem_involved" v-model.trim="baselineForm.brainstem_location" type="text"
+                   placeholder="具体受累部位（如 脑桥、延髓、中脑）"
+                   class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white" />
+          </div>
+
+          <div>
+            <div class="text-xs font-bold text-purple-700 border-l-4 border-purple-600 pl-2 mb-2.5">人体测量与肌少症相关指标</div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">身高 (cm)</label>
+                <input v-model.number="baselineForm.height_cm" type="number" step="0.1" placeholder="cm"
+                       class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">体重 (kg)</label>
+                <input v-model.number="baselineForm.weight_kg" type="number" step="0.1" placeholder="kg"
+                       class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">最大握力 (kg)</label>
+                <input v-model.number="baselineForm.grip_strength" type="number" step="0.1" placeholder="kg"
+                       class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">小腿围 (cm)</label>
+                <input v-model.number="baselineForm.calf_circumference" type="number" step="0.1" placeholder="cm"
+                       class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
+              </div>
+            </div>
+            <div v-if="computedBmi" class="mt-2 text-xs text-slate-500 bg-slate-50 px-3 py-1.5 rounded-lg flex justify-between">
+              <span>自动计算 BMI：<strong>{{ computedBmi }}</strong> kg/m²</span>
+              <span v-if="sarcopeniaHint" class="text-amber-700 font-medium">{{ sarcopeniaHint }}</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="text-xs font-bold text-purple-700 border-l-4 border-purple-600 pl-2 mb-2.5">床旁护理评估量表</div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">洼田饮水试验 (1-5级)</label>
+                <select v-model="baselineForm.wst_grade" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 bg-white">
+                  <option value="未测/不适用">未测/不适用</option>
+                  <option value="1级">1级（正常）</option>
+                  <option value="2级">2级（可疑）</option>
+                  <option value="3级">3级（轻度异常）</option>
+                  <option value="4级">4级（中度异常）</option>
+                  <option value="5级">5级（重度异常）</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">SSA 吞咽总分</label>
+                <input v-model.number="baselineForm.ssa_score" type="number" min="18" max="46" placeholder="18-46分"
+                       class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">NRS-2002 营养评分</label>
+                <input v-model.number="baselineForm.nrs2002_score" type="number" min="0" max="7" placeholder="0-7分"
+                       class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-600 mb-1">Barthel 指数</label>
+                <input v-model.number="baselineForm.barthel_index" type="number" min="0" max="100" placeholder="0-100分"
+                       class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200" />
+              </div>
+            </div>
+
+            <label class="flex items-center gap-2 text-xs font-medium text-rose-700 bg-rose-50 border border-rose-100 rounded-xl p-3 mt-3 cursor-pointer">
+              <input v-model="baselineForm.high_aspiration_risk" type="checkbox" class="w-4 h-4 rounded text-rose-600" />
+              <span>呛咳高风险，依伦理与安全规范未强行饮水</span>
+            </label>
+
+            <textarea v-model.trim="baselineForm.baseline_note" rows="2" placeholder="基线评估补充备注..."
+                      class="w-full mt-3 px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500"></textarea>
+          </div>
+
+          <button
+            type="submit"
+            :disabled="savingBaseline"
+            class="w-full py-3.5 bg-purple-600 hover:bg-purple-700 text-white font-semibold text-sm rounded-2xl shadow-sm transition-colors disabled:opacity-50">
+            {{ savingBaseline ? '正在保存并同步云端...' : '保存基线并自动生成 1m / 3m 随访计划' }}
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         弹窗 2：受试者档案详情与随访操作（含4位随访码卡片）
+    ========================================================== -->
+    <div v-if="selectedPatient" class="fixed inset-0 bg-slate-900/50 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto p-5 shadow-xl space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100 sticky top-0 bg-white z-10">
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="text-base font-bold text-slate-800">{{ selectedPatient.study_id }}</h3>
+              <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">{{ selectedPatient.bed_note }}</span>
+            </div>
+            <p class="text-xs text-slate-400 mt-0.5">{{ selectedPatient.gender }} · {{ selectedPatient.age }}岁 · 入组：{{ selectedPatient.enroll_date }}</p>
+          </div>
+          <button @click="selectedPatient = null" class="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-500 text-lg">✕</button>
+        </div>
+
+        <!-- 受试者自助登录凭证卡片（研究编号 + 4位随访码） -->
+        <div class="bg-gradient-to-r from-purple-50 to-indigo-50 border border-purple-100 rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-purple-900">🔑 受试者/家属自助登录凭证</span>
+            <button
+              @click="copyPatientLoginCard(selectedPatient)"
+              class="px-3 py-1 rounded-full bg-purple-600 hover:bg-purple-700 text-white text-xs font-medium shadow-sm">
+              📋 复制随访登录提醒
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5 bg-white/90 rounded-xl p-3 border border-purple-100/80">
+            <div>
+              <div class="text-[11px] text-slate-400">研究编号</div>
+              <div class="text-sm font-bold text-slate-800 font-mono mt-0.5">{{ selectedPatient.study_id }}</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-400">4位数字随访码</div>
+              <div class="text-base font-bold text-purple-700 font-mono tracking-widest mt-0.5">{{ selectedPatient.access_code || '未生成' }}</div>
+            </div>
+          </div>
+          <p class="text-[11px] text-purple-800/80 mt-2">
+            患者或家属访问主网址并切换到“受试者/家属随访”，输入以上两项即可直接填写问卷。
           </p>
         </div>
 
-        <div v-for="fu in selectedPatient.followups" :key="fu.id" class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100 space-y-3">
-          <div class="flex justify-between items-center">
-            <div>
-              <span class="text-sm font-bold text-slate-800">{{ fu.wave === '1m' ? '出院后 1 个月随访' : '出院后 3 个月随访' }}</span>
-              <span class="text-xs text-slate-400 ml-2">应访：{{ fu.due_date }}</span>
+        <!-- 基线摘要 -->
+        <div v-if="selectedPatient.baseline" class="bg-slate-50 rounded-2xl p-3.5 text-xs space-y-1.5 text-slate-600">
+          <div class="font-bold text-slate-800 mb-1">基线评估摘要（t0）</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <span>身高/体重：{{ selectedPatient.baseline.height_cm || '-' }}cm / {{ selectedPatient.baseline.weight_kg || '-' }}kg</span>
+            <span>BMI：{{ selectedPatient.baseline.bmi || '-' }}</span>
+            <span>最大握力：{{ selectedPatient.baseline.grip_strength ?? '-' }} kg</span>
+            <span>小腿围：{{ selectedPatient.baseline.calf_circumference ?? '-' }} cm</span>
+            <span>洼田饮水：{{ selectedPatient.baseline.wst_grade || '-' }}</span>
+            <span>SSA 总分：{{ selectedPatient.baseline.ssa_score ?? '-' }}</span>
+            <span>NRS-2002：{{ selectedPatient.baseline.nrs2002_score ?? '-' }}</span>
+            <span>Barthel 指数：{{ selectedPatient.baseline.barthel_index ?? '-' }}</span>
+          </div>
+          <div v-if="selectedPatient.baseline.high_aspiration_risk" class="text-rose-600 font-medium pt-1">
+            ⚠️ 呛咳高风险，依伦理与安全规范未强行饮水
+          </div>
+        </div>
+
+        <!-- 1m / 3m 随访卡片 -->
+        <div class="space-y-3">
+          <div class="text-xs font-bold text-slate-700">纵向随访计划与操作</div>
+          <div v-for="fu in selectedPatient.followups" :key="fu.id"
+               class="border border-slate-200 rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-sm font-bold text-slate-800">
+                  {{ fu.timepoint === '1m' ? '发病后 1 个月随访（1m）' : '发病后 3 个月随访（3m）' }}
+                </div>
+                <div class="text-xs text-slate-400 mt-0.5">计划随访日期：{{ fu.due_date }}</div>
+              </div>
+              <span :class="statusBadgeClass(fu.status)" class="px-2.5 py-1 rounded-full text-xs font-semibold">
+                {{ statusLabel(fu.status) }}
+              </span>
             </div>
-            <span :class="{
-              'bg-slate-100 text-slate-600': fu.status === 'pending',
-              'bg-amber-100 text-amber-800': fu.status === 'submitted',
-              'bg-emerald-100 text-emerald-700': fu.status === 'verified'
-            }" class="text-xs px-2.5 py-0.5 rounded-full font-semibold">
-              {{ fu.status === 'pending' ? '待随访' : (fu.status === 'submitted' ? '待核验' : '已核验') }}
+
+            <div v-if="fu.status !== 'pending'" class="bg-slate-50 rounded-xl p-3 text-xs text-slate-700 space-y-1">
+              <div class="flex justify-between">
+                <span>EAT-10 吞咽总分：<strong>{{ fu.eat10_total ?? '-' }}</strong> 分</span>
+                <span>SARC-F 肌少症总分：<strong>{{ fu.sarcf_total ?? '-' }}</strong> 分</span>
+              </div>
+              <div v-if="fu.adverse_outcomes && fu.adverse_outcomes.length" class="text-rose-700">
+                复合不良结局：{{ fu.adverse_outcomes.join('、') }}
+              </div>
+              <div v-if="fu.patient_note" class="text-slate-500">患者备注：{{ fu.patient_note }}</div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                @click="copyWechatFollowupLink(fu)"
+                class="py-2 px-3 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 text-xs font-semibold transition-colors">
+                🔗 复制微信填报链接
+              </button>
+              <button
+                @click="openVerifyModal(selectedPatient, fu)"
+                class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition-colors">
+                {{ fu.status === 'submitted' ? '✅ 核验与登记结局' : '📞 电话录入 / 编辑' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         弹窗 3：研究者随访核验 / 电话随访代录 / 复合不良结局登记
+    ========================================================== -->
+    <div v-if="verifyModal.show" class="fixed inset-0 bg-slate-900/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto p-5 shadow-xl space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100 sticky top-0 bg-white z-10">
+          <div>
+            <h3 class="text-base font-bold text-slate-800">
+              {{ verifyModal.followup.timepoint === '1m' ? '1个月随访' : '3个月随访' }} · 核验与代录
+            </h3>
+            <p class="text-xs text-slate-400">{{ verifyModal.patient.study_id }}（{{ verifyModal.patient.bed_note }}）</p>
+          </div>
+          <button @click="verifyModal.show = false" class="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-500 text-lg">✕</button>
+        </div>
+
+        <div class="space-y-4 text-xs">
+          <!-- EAT-10 逐题核对 -->
+          <div class="bg-slate-50 rounded-2xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-sm text-slate-800">EAT-10 吞咽评估（0-4分/题）</span>
+              <span class="font-bold text-purple-700 text-sm">总分：{{ verifyEat10Total }} 分</span>
+            </div>
+            <div v-for="(q, idx) in eat10Questions" :key="idx" class="flex items-center justify-between gap-2 py-1 border-b border-slate-200/60 last:border-0">
+              <span class="text-slate-700 flex-1">{{ idx + 1 }}. {{ q }}</span>
+              <select v-model.number="verifyModal.eat10Scores[idx]" class="px-2 py-1 rounded-lg border border-slate-300 bg-white font-semibold">
+                <option :value="0">0分</option>
+                <option :value="1">1分</option>
+                <option :value="2">2分</option>
+                <option :value="3">3分</option>
+                <option :value="4">4分</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- SARC-F 逐题核对 -->
+          <div class="bg-slate-50 rounded-2xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-sm text-slate-800">SARC-F 肌少症筛查（0-2分/题）</span>
+              <span class="font-bold text-purple-700 text-sm">总分：{{ verifySarcfTotal }} 分</span>
+            </div>
+            <div v-for="(q, idx) in sarcfQuestions" :key="idx" class="flex items-center justify-between gap-2 py-1 border-b border-slate-200/60 last:border-0">
+              <span class="text-slate-700 flex-1">{{ idx + 1 }}. {{ q.title }}</span>
+              <select v-model.number="verifyModal.sarcfScores[idx]" class="px-2 py-1 rounded-lg border border-slate-300 bg-white font-semibold">
+                <option :value="0">0分</option>
+                <option :value="1">1分</option>
+                <option :value="2">2分</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 复合不良结局登记 -->
+          <div class="bg-rose-50/60 border border-rose-100 rounded-2xl p-3.5 space-y-2">
+            <div class="font-bold text-sm text-rose-900">复合不良结局登记（可多选）</div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <label v-for="oc in outcomeOptions" :key="oc" class="flex items-center gap-1.5 text-slate-700 cursor-pointer">
+                <input type="checkbox" :value="oc" v-model="verifyModal.adverseOutcomes" class="rounded text-rose-600" />
+                <span>{{ oc }}</span>
+              </label>
+            </div>
+            <textarea v-model.trim="verifyModal.outcomeNotes" rows="2" placeholder="随访核验或不良结局补充记录..."
+                      class="w-full mt-2 px-3 py-2 rounded-xl border border-rose-200 bg-white focus:outline-none"></textarea>
+          </div>
+
+          <button
+            @click="saveVerifiedFollowup"
+            :disabled="verifyModal.saving"
+            class="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-2xl shadow-sm">
+            {{ verifyModal.saving ? '正在保存核验结果...' : '确认核验并归档' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- =========================================================
+       受试者问卷填写子组件（供 Token 链接模式与患者登录门户共用）
+  ========================================================== -->
+  <script type="text/x-template" id="patient-questionnaire-template">
+    <div class="space-y-4">
+      <div v-if="showBack" class="flex items-center justify-between">
+        <button @click="$emit('back')" class="text-sm font-semibold text-purple-700 flex items-center gap-1">
+          ← 返回随访列表
+        </button>
+        <span class="text-xs text-slate-400">研究编号：{{ studyId }}</span>
+      </div>
+
+      <div v-if="submittedDone" class="bg-white rounded-3xl p-6 text-center card-shadow space-y-3">
+        <div class="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 text-2xl flex items-center justify-center mx-auto">✓</div>
+        <h2 class="text-lg font-bold text-slate-800">随访问卷提交成功！</h2>
+        <p class="text-sm text-slate-500 leading-relaxed">
+          感谢您与家人的配合，您的评估结果已同步至研究团队。研究护士将尽快完成核对。
+        </p>
+        <div class="bg-slate-50 rounded-2xl p-3.5 text-xs text-slate-600 flex justify-around">
+          <span>EAT-10 吞咽总分：<strong>{{ eat10Total }}</strong> 分</span>
+          <span>SARC-F 肌力总分：<strong>{{ sarcfTotal }}</strong> 分</span>
+        </div>
+        <button v-if="showBack" @click="$emit('back')" class="w-full py-3 bg-purple-600 text-white text-sm font-semibold rounded-xl mt-2">
+          返回我的随访中心
+        </button>
+      </div>
+
+      <form v-else @submit.prevent="submitForm" class="space-y-4">
+        <!-- 头部引导 -->
+        <div class="bg-white rounded-2xl p-4 card-shadow border border-slate-100">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-bold px-2.5 py-0.5 rounded-md bg-purple-50 text-purple-700">
+              {{ followup.timepoint === '1m' ? '发病后 1 个月随访' : '发病后 3 个月随访' }}
+            </span>
+            <span class="text-xs text-slate-400">编号：{{ studyId }}</span>
+          </div>
+          <h2 class="text-base font-bold text-slate-800 mt-1.5">康复与吞咽功能随访问卷</h2>
+          <p class="text-xs text-slate-500 mt-1 leading-relaxed">
+            请根据患者<strong>最近一周</strong>的实际情况选择最符合的选项（可由家属协助填写）。
+          </p>
+        </div>
+
+        <!-- 量表 1：EAT-10 -->
+        <div class="bg-white rounded-2xl p-4 card-shadow space-y-4">
+          <div class="border-b border-slate-100 pb-2.5 flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-bold text-slate-800">一、吞咽情况评估（EAT-10）</h3>
+              <p class="text-xs text-slate-400 mt-0.5">0分 = 没有问题，4分 = 严重问题</p>
+            </div>
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-purple-50 text-purple-700">
+              当前 {{ eat10Total }} 分
             </span>
           </div>
 
-          <div class="flex space-x-2">
-            <button @click="copyWechatLink(fu.token)" class="flex-1 py-2 px-3 rounded-xl border border-purple-200 theme-purple-light text-xs font-bold">
-              🔗 复制微信填报链接
-            </button>
-            <button @click="openVerifyEditor(fu)" class="flex-1 py-2 px-3 rounded-xl btn-primary text-xs font-bold">
-              {{ fu.status === 'pending' ? '📞 电话随访录入' : '✓ 核验与结局登记' }}
-            </button>
-          </div>
-
-          <div v-if="fu.status !== 'pending'" class="bg-slate-50 rounded-xl p-3 space-y-2 text-xs">
-            <div class="flex justify-between font-bold text-slate-700">
-              <span>EAT-10：{{ fu.eat10_total }} 分</span>
-              <span>SARC-F：{{ fu.sarcf_total }} 分</span>
-              <span :class="fu.composite_outcome ? 'text-rose-600' : 'text-emerald-600'">
-                复合结局：{{ fu.composite_outcome ? '发生' : '未发生' }}
-              </span>
+          <div v-for="(q, idx) in eat10Questions" :key="idx" class="space-y-2 pb-3 border-b border-slate-100 last:border-0 last:pb-0">
+            <p class="text-sm font-medium text-slate-800 leading-snug">{{ idx + 1 }}. {{ q }}</p>
+            <div class="grid grid-cols-5 gap-1.5">
+              <button
+                v-for="score in [0, 1, 2, 3, 4]"
+                :key="score"
+                type="button"
+                @click="eat10Scores[idx] = score"
+                :class="eat10Scores[idx] === score
+                  ? 'bg-purple-600 text-white border-purple-600 font-bold shadow-sm'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'"
+                class="py-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center">
+                <span class="text-sm">{{ score }}分</span>
+                <span class="text-[10px] opacity-80 mt-0.5">
+                  {{ score === 0 ? '无' : score === 1 ? '极轻' : score === 2 ? '轻度' : score === 3 ? '中度' : '严重' }}
+                </span>
+              </button>
             </div>
-            <p v-if="fu.adl_recovery" class="text-slate-600">恢复情况：{{ fu.adl_recovery }}</p>
-            <blockquote v-if="fu.family_quote" class="border-l-2 border-purple-400 pl-2.5 text-slate-600 italic">
-              “{{ fu.family_quote }}”
-            </blockquote>
-            <p v-if="fu.outcome_detail" class="text-rose-700 font-medium">结局记录：{{ fu.outcome_detail }}</p>
           </div>
         </div>
-      </div>
-    </div>
-  </div>
 
-  <!-- ==================== 弹窗 3：随访核验 / 电话代填编辑器 ==================== -->
-  <div v-if="editingFollowup" class="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center">
-    <div class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-2xl max-h-[90vh] overflow-y-auto p-5 space-y-4">
-      <div class="flex justify-between items-center border-b border-slate-100 pb-3">
-        <h3 class="text-base font-bold text-slate-800">
-          {{ editingFollowup.wave === '1m' ? '1个月' : '3个月' }}随访核验与结局登记
-        </h3>
-        <button @click="editingFollowup = null" class="text-slate-400 text-lg font-bold px-2">✕</button>
-      </div>
+        <!-- 量表 2：SARC-F -->
+        <div class="bg-white rounded-2xl p-4 card-shadow space-y-4">
+          <div class="border-b border-slate-100 pb-2.5 flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-bold text-slate-800">二、日常肌力与活动评估（SARC-F）</h3>
+              <p class="text-xs text-slate-400 mt-0.5">请根据日常体力完成情况选择</p>
+            </div>
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-purple-50 text-purple-700">
+              当前 {{ sarcfTotal }} 分
+            </span>
+          </div>
 
-      <div class="grid grid-cols-2 gap-3 text-xs">
-        <div>
-          <label class="font-semibold text-slate-700">EAT-10 总分 (0-40)</label>
-          <input v-model.number="verifyForm.eat10_total" type="number" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200" />
-        </div>
-        <div>
-          <label class="font-semibold text-slate-700">SARC-F 总分 (0-10)</label>
-          <input v-model.number="verifyForm.sarcf_total" type="number" class="w-full mt-1 p-2.5 rounded-xl border border-slate-200" />
-        </div>
-      </div>
-
-      <div v-if="editingFollowup.eat10_answers && editingFollowup.eat10_answers.length === 10" class="bg-slate-50 p-3 rounded-xl text-xs space-y-1">
-        <div class="font-bold text-slate-700 mb-1">原始自填答卷核对：</div>
-        <div class="text-slate-600">EAT-10 逐题得分：[{{ editingFollowup.eat10_answers.join(', ') }}]</div>
-        <div class="text-slate-600">SARC-F 逐题得分：[{{ editingFollowup.sarcf_answers.join(', ') }}]</div>
-      </div>
-
-      <div class="space-y-2 text-xs">
-        <label class="font-semibold text-slate-700">日常活动恢复情况</label>
-        <select v-model="verifyForm.adl_recovery" class="w-full p-2.5 rounded-xl border border-slate-200 bg-white">
-          <option v-for="opt in adlOptions" :key="opt" :value="opt">{{ opt }}</option>
-        </select>
-      </div>
-
-      <div class="bg-rose-50/70 border border-rose-100 p-3 rounded-xl space-y-2 text-xs">
-        <label class="flex items-center space-x-2 font-bold text-rose-800">
-          <input type="checkbox" v-model="verifyForm.composite_outcome" class="rounded" />
-          <span>随访期内发生复合不良结局（如吸入性肺炎、再入院、重度残疾/死亡等）</span>
-        </label>
-        <input v-if="verifyForm.composite_outcome" v-model="verifyForm.outcome_detail"
-               placeholder="请记录具体结局事件及发生时间..." class="w-full p-2 rounded-lg border border-rose-200 bg-white" />
-      </div>
-
-      <div class="space-y-2 text-xs">
-        <label class="font-semibold text-slate-700">家属/患者原话留存</label>
-        <textarea v-model="verifyForm.family_quote" rows="2" placeholder="记录随访通话中的关键原话..." class="w-full p-2.5 rounded-xl border border-slate-200"></textarea>
-      </div>
-
-      <div class="space-y-2 text-xs">
-        <label class="font-semibold text-slate-700">研究者核验依据与备注</label>
-        <input v-model="verifyForm.verify_note" placeholder="如：已与家属电话核实EAT-10得分及出院小结" class="w-full p-2.5 rounded-xl border border-slate-200" />
-      </div>
-
-      <button @click="saveVerification" class="w-full py-3.5 rounded-xl btn-primary font-bold text-sm shadow-md">
-        确认核验并归档
-      </button>
-    </div>
-  </div>
-
-  <!-- ==================== 弹窗 4：去标识化预览与 Excel 宽表导出 ==================== -->
-  <div v-if="showExportPreview" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-    <div class="bg-white w-full max-w-md rounded-2xl p-5 space-y-4">
-      <div class="flex justify-between items-center border-b border-slate-100 pb-2">
-        <h3 class="text-base font-bold text-slate-800">预览去标识化数据</h3>
-        <button @click="showExportPreview = false" class="text-slate-400 font-bold">✕</button>
-      </div>
-      <p class="text-xs text-slate-500">当前筛选共 <strong class="text-slate-800">{{ filteredPatients.length }}</strong> 份档案。导出时已自动剔除床号/姓名备注，生成适用于 R 语言的纵向宽表。</p>
-      <div class="max-h-56 overflow-y-auto space-y-2">
-        <div v-for="p in filteredPatients" :key="p.id" class="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs space-y-1">
-          <div class="font-mono font-bold text-purple-800">{{ p.deid_code }}</div>
-          <div class="text-slate-600">年龄 {{ p.age }} · {{ p.sex }} · 脑干受累：{{ p.brainstem_involved ? '是' : '否' }}</div>
-          <div class="text-slate-500">• 基线 t0：握力 {{ p.baseline?.grip_kg ?? '-' }}kg，SSA {{ p.baseline?.ssa_score ?? '高风险未饮' }}</div>
-          <div class="text-slate-500" v-for="fu in p.followups" :key="fu.id">
-            • {{ fu.wave === '1m' ? '1个月' : '3个月' }}随访：{{ fu.status === 'pending' ? '待填报' : ('EAT-10 ' + fu.eat10_total + '分 / SARC-F ' + fu.sarcf_total + '分') }}
+          <div v-for="(q, idx) in sarcfQuestions" :key="idx" class="space-y-2 pb-3 border-b border-slate-100 last:border-0 last:pb-0">
+            <p class="text-sm font-medium text-slate-800 leading-snug">{{ idx + 1 }}. {{ q.title }}</p>
+            <div class="grid grid-cols-3 gap-2">
+              <button
+                v-for="(opt, sIdx) in q.options"
+                :key="sIdx"
+                type="button"
+                @click="sarcfScores[idx] = sIdx"
+                :class="sarcfScores[idx] === sIdx
+                  ? 'bg-purple-600 text-white border-purple-600 font-bold shadow-sm'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'"
+                class="py-2.5 px-2 rounded-xl border text-xs text-center transition-all leading-tight">
+                {{ opt }}（{{ sIdx }}分）
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-      <button @click="exportToExcel" class="w-full py-3 rounded-xl bg-emerald-600 text-white font-bold text-sm shadow-md">
-        下载 R 分析专用 Excel (.xlsx)
-      </button>
+
+        <!-- 选填备注 -->
+        <div class="bg-white rounded-2xl p-4 card-shadow">
+          <label class="block text-sm font-bold text-slate-800 mb-1.5">三、近期身体状况补充说明（选填）</label>
+          <textarea
+            v-model.trim="patientNote"
+            rows="2"
+            placeholder="如近期是否有饮水呛咳加重、发热、肺部感染或再次住院，可在此简要填写..."
+            class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-purple-500"></textarea>
+        </div>
+
+        <button
+          type="submit"
+          :disabled="submitting"
+          class="w-full py-4 bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white font-bold text-base rounded-2xl shadow-md transition-colors disabled:opacity-50">
+          {{ submitting ? '正在提交问卷...' : '确认提交本次随访问卷' }}
+        </button>
+      </form>
     </div>
-  </div>
+  </script>
 
-  <!-- 底部导航栏（仅研究者工作台显示） -->
-  <nav v-if="viewMode === 'researcher' && (!isCloudConfigured || isAuthenticated)"
-       class="fixed bottom-0 left-0 right-0 max-w-md mx-auto bg-white border-t border-slate-200 grid grid-cols-3 py-2 text-center z-30">
-    <button @click="activeTab = 'workbench'" :class="activeTab === 'workbench' ? 'text-purple-700 font-bold' : 'text-slate-400'" class="text-xs space-y-0.5">
-      <div class="text-base">📋</div>
-      <div>工作台</div>
-    </button>
-    <button @click="activeTab = 'archives'" :class="activeTab === 'archives' ? 'text-purple-700 font-bold' : 'text-slate-400'" class="text-xs space-y-0.5">
-      <div class="text-base">🗂️</div>
-      <div>受试者档案</div>
-    </button>
-    <button @click="activeTab = 'sop'" :class="activeTab === 'sop' ? 'text-purple-700 font-bold' : 'text-slate-400'" class="text-xs space-y-0.5">
-      <div class="text-base">📖</div>
-      <div>研究资料</div>
-    </button>
-  </nav>
+  <script>
+    const SUPABASE_URL = 'https://tizfmkmmuswtxxkftpqk.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_fKjMoe2H6hfhD-n8jZpd4A_wZFOpDWq';
 
-  <!-- 轻提示 Toast -->
-  <div v-if="toastMsg" class="fixed top-16 left-1/2 -translate-x-1/2 bg-slate-800 text-white text-xs px-4 py-2 rounded-full shadow-lg z-50">
-    {{ toastMsg }}
-  </div>
-</div>
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-<script>
-// ================= 云端数据库配置（已为您自动填入） =================
-const SUPABASE_URL = 'https://tizfmkmmuswtxxkftpqk.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_fKjMoe2H6hfhD-n8jZpd4A_wZFOpDWq';
-// ===================================================================
-
-const isCloudConfigured = SUPABASE_URL.startsWith('http') && SUPABASE_ANON_KEY.length > 20;
-const sb = isCloudConfigured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
-
-const cleanNum = (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v))) ? null : Number(v);
-
-const { createApp, ref, computed, onMounted } = Vue;
-
-createApp({
-  setup() {
-    const urlParams = new URLSearchParams(window.location.search);
-    const tokenParam = urlParams.get('token');
-    const isPatientTokenLink = ref(Boolean(tokenParam));
-    const viewMode = ref(tokenParam ? 'patient' : 'researcher');
-    const activeTab = ref('workbench');
-    const toastMsg = ref('');
-
-    const showToast = (msg) => {
-      toastMsg.value = msg;
-      setTimeout(() => { toastMsg.value = ''; }, 2600);
-    };
-
-    const todayStr = new Date().toISOString().slice(0, 10);
-
-    // 标准量表题库
-    const eat10Questions = [
-      '我的吞咽问题使我体重减轻。',
-      '我的吞咽问题妨碍我外出就餐。',
-      '喝液体（如水、汤）时费力。',
-      '吃固体食物时费力。',
-      '吞咽药片时费力。',
-      '吞咽时感到疼痛。',
-      '吞咽问题影响了我的进食快乐。',
-      '吞咽时食物会粘在喉咙里。',
-      '吃东西时我会咳嗽。',
-      '吞咽让我感到紧张有压力。'
+    const EAT10_QUESTIONS = [
+      '我的吞咽问题使我体重下降',
+      '我的吞咽问题影响我外出就餐',
+      '吞咽液体时需要花费额外的力气',
+      '吞咽固体食物时需要花费额外的力气',
+      '吞咽药片时需要花费额外的力气',
+      '吞咽时感到疼痛',
+      '吞咽问题影响了我进食的乐趣',
+      '吞咽时食物会粘在喉咙里',
+      '吃东西时会咳嗽',
+      '吞咽让我感到有压力/紧张'
     ];
-    const eat10Options = [
-      { val: 0, label: '没有' },
-      { val: 1, label: '轻微' },
-      { val: 2, label: '中度' },
-      { val: 3, label: '较重' },
-      { val: 4, label: '严重' }
+
+    const SARCF_QUESTIONS = [
+      {
+        title: '力量：搬起或拎起约 4.5 公斤（约 9 斤）重物有多大困难？',
+        options: ['没有困难', '有一些困难', '非常困难或不能']
+      },
+      {
+        title: '辅助行走：在房间里从一头走到另一头有多大困难？',
+        options: ['没有困难', '有一些困难', '非常困难/需扶助']
+      },
+      {
+        title: '起椅：从椅子或床上站起来有多大困难？',
+        options: ['没有困难', '有一些困难', '非常困难/需人扶']
+      },
+      {
+        title: '登楼：自己爬完 10 级台阶有多大困难？',
+        options: ['没有困难', '有一些困难', '非常困难或不能']
+      },
+      {
+        title: '跌倒：过去一年中（或出院以来）跌倒过几次？',
+        options: ['没有跌倒过', '跌倒 1～3 次', '跌倒 4 次及以上']
+      }
     ];
-    const sarcfQuestions = [
-      { title: '力量：提起并搬运 10 斤（5公斤）重物有多大困难？', options: [{ val: 0, label: '没有困难' }, { val: 1, label: '有一些困难' }, { val: 2, label: '非常困难或无法完成' }] },
-      { title: '辅助行走：走过一个房间有多大困难？', options: [{ val: 0, label: '没有困难' }, { val: 1, label: '有一些困难' }, { val: 2, label: '非常困难、需辅助或无法完成' }] },
-      { title: '起立：从椅子或床上起身有多大困难？', options: [{ val: 0, label: '没有困难' }, { val: 1, label: '有一些困难' }, { val: 2, label: '非常困难或无人帮助无法完成' }] },
-      { title: '爬楼梯：爬 10 级台阶有多大困难？', options: [{ val: 0, label: '没有困难' }, { val: 1, label: '有一些困难' }, { val: 2, label: '非常困难或无法完成' }] },
-      { title: '跌倒次数：自出院以来（或近期）跌倒过多少次？', options: [{ val: 0, label: '没有跌倒' }, { val: 1, label: '1～3 次' }, { val: 2, label: '4 次及以上' }] }
+
+    const OUTCOME_OPTIONS = [
+      '吸入性肺炎',
+      '肺部感染',
+      '营养不良/体重明显下降',
+      '非计划再入院',
+      '脑卒中复发',
+      '全因死亡'
     ];
-    const adlOptions = ['完全自理，恢复至病前水平', '基本自理，外出或复杂活动需部分协助', '室内可独立活动，外出需家人陪同', '多数日常活动需家人照料或卧床'];
 
-    // ---------------- 患者微信填报状态 ----------------
-    const patientLoading = ref(false);
-    const patientError = ref('');
-    const patientSubmitted = ref(false);
-    const submitting = ref(false);
-    const patientStep = ref(1);
-    const surveyInfo = ref({ study_code: 'S2026-001', wave: '1m', due_date: todayStr });
-    const patientForm = ref({
-      eat10: Array(10).fill(null),
-      sarcf: Array(5).fill(null),
-      adl: adlOptions[0],
-      quote: '',
-      eat10Total: 0,
-      sarcfTotal: 0
-    });
+    const { createApp } = Vue;
 
-    const loadPatientSurvey = async () => {
-      if (!tokenParam) return;
-      patientLoading.value = true;
-      const { data, error } = await sb.rpc('get_survey_by_token', { p_token: tokenParam });
-      patientLoading.value = false;
-      if (error || data?.error) {
-        patientError.value = data?.error || '网络异常，请稍后重试';
-        return;
-      }
-      surveyInfo.value = data;
-      if (data.status !== 'pending') {
-        patientForm.value.eat10Total = data.eat10_total || 0;
-        patientForm.value.sarcfTotal = data.sarcf_total || 0;
-        patientSubmitted.value = true;
-      }
-    };
-
-    const nextPatientStep = (target) => {
-      if (target === 2 && patientForm.value.eat10.some(v => v === null)) {
-        showToast('请先完成本页全部 10 道吞咽评估题');
-        return;
-      }
-      if (target === 3 && patientForm.value.sarcf.some(v => v === null)) {
-        showToast('请先完成本页全部 5 道肌力评估题');
-        return;
-      }
-      patientStep.value = target;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    };
-
-    const submitPatientSurvey = async () => {
-      const eat10Total = patientForm.value.eat10.reduce((a, b) => a + (b || 0), 0);
-      const sarcfTotal = patientForm.value.sarcf.reduce((a, b) => a + (b || 0), 0);
-      patientForm.value.eat10Total = eat10Total;
-      patientForm.value.sarcfTotal = sarcfTotal;
-
-      if (!tokenParam) {
-        patientSubmitted.value = true;
-        return;
-      }
-      submitting.value = true;
-      const { data, error } = await sb.rpc('submit_survey_by_token', {
-        p_token: tokenParam,
-        p_eat10: patientForm.value.eat10,
-        p_eat10_total: eat10Total,
-        p_sarcf: patientForm.value.sarcf,
-        p_sarcf_total: sarcfTotal,
-        p_adl: patientForm.value.adl,
-        p_quote: patientForm.value.quote
-      });
-      submitting.value = false;
-      if (error || !data?.ok) {
-        showToast('提交失败，请检查网络后重试');
-        return;
-      }
-      patientSubmitted.value = true;
-    };
-
-    // ---------------- 研究者认证与工作台数据 ----------------
-    const isAuthenticated = ref(false);
-    const loginForm = ref({ email: '', password: '' });
-    const loginError = ref('');
-    const patients = ref([]);
-    const sopDocs = ref([]);
-    const searchQuery = ref('');
-    const sopQuery = ref('');
-
-    const handleLogin = async () => {
-      loginError.value = '';
-      const { error } = await sb.auth.signInWithPassword({
-        email: loginForm.value.email,
-        password: loginForm.value.password
-      });
-      if (error) {
-        loginError.value = '登录失败：' + error.message;
-        return;
-      }
-      isAuthenticated.value = true;
-      await fetchAllData();
-    };
-
-    const handleLogout = async () => {
-      await sb.auth.signOut();
-      isAuthenticated.value = false;
-    };
-
-    const fetchAllData = async () => {
-      const [pRes, bRes, fRes, sRes] = await Promise.all([
-        sb.from('patients').select('*').order('created_at', { ascending: false }),
-        sb.from('baseline_t0').select('*'),
-        sb.from('followups').select('*').order('wave', { ascending: true }),
-        sb.from('sop_docs').select('*').order('created_at', { ascending: true })
-      ]);
-      if (pRes.data) {
-        const bMap = Object.fromEntries((bRes.data || []).map(b => [b.patient_id, b]));
-        patients.value = pRes.data.map(p => ({
-          ...p,
-          baseline: bMap[p.id] || {},
-          followups: (fRes.data || []).filter(f => f.patient_id === p.id)
-        }));
-      }
-      if (sRes.data) sopDocs.value = sRes.data;
-    };
-
-    // 统计与待办事项
-    const stats = computed(() => {
-      let pendingVerify = 0, pendingFollowup = 0, verified = 0;
-      patients.value.forEach(p => {
-        (p.followups || []).forEach(f => {
-          if (f.status === 'submitted') pendingVerify++;
-          else if (f.status === 'pending') pendingFollowup++;
-          else if (f.status === 'verified') verified++;
-        });
-      });
-      return { pendingVerify, pendingFollowup, verified };
-    });
-
-    const actionItems = computed(() => {
-      const list = [];
-      patients.value.forEach(p => {
-        (p.followups || []).forEach(f => {
-          if (f.status === 'submitted' || f.status === 'pending') {
-            list.push({ patient: p, followup: f });
-          }
-        });
-      });
-      return list.sort((a, b) => (a.followup.status === 'submitted' ? -1 : 1));
-    });
-
-    const filteredPatients = computed(() => {
-      const q = searchQuery.value.trim().toLowerCase();
-      if (!q) return patients.value;
-      return patients.value.filter(p =>
-        p.study_code.toLowerCase().includes(q) ||
-        p.patient_alias.toLowerCase().includes(q) ||
-        (q.includes('脑干') && p.brainstem_involved)
-      );
-    });
-
-    const filteredSopDocs = computed(() => {
-      const q = sopQuery.value.trim().toLowerCase();
-      if (!q) return sopDocs.value;
-      return sopDocs.value.filter(d => d.title.toLowerCase().includes(q) || d.content.toLowerCase().includes(q));
-    });
-
-    // ---------------- 新建基线登记 ----------------
-    const showNewModal = ref(false);
-    const newForm = ref({});
-    const openNewPatientModal = () => {
-      newForm.value = {
-        study_code: `S2026-${String(patients.value.length + 1).padStart(3, '0')}`,
-        patient_alias: '', enroll_date: todayStr, sex: '男', age: 68,
-        brainstem_involved: false, lesion_note: '',
-        height_cm: null, weight_kg: null, grip_kg: null, calf_cm: null,
-        wst_grade: null, ssa_score: null, high_risk_no_drink: false,
-        nrs2002_score: null, barthel_score: null, t0_notes: ''
-      };
-      showNewModal.value = true;
-    };
-
-    const calcSarcopeniaFlag = (sex, grip, calf) => {
-      const lowGrip = grip != null && ((sex === '男' && grip < 28) || (sex === '女' && grip < 18));
-      const lowCalf = calf != null && ((sex === '男' && calf < 34) || (sex === '女' && calf < 33));
-      if (lowGrip && lowCalf) return '筛查阳性(两项低)';
-      if (lowGrip || lowCalf) return '筛查阳性(单项低)';
-      if (grip != null || calf != null) return '基线正常';
-      return '待完善';
-    };
-
-    const addDays = (dateStr, days) => {
-      const d = new Date(dateStr);
-      d.setDate(d.getDate() + days);
-      return d.toISOString().slice(0, 10);
-    };
-
-    const saveNewPatient = async () => {
-      if (!newForm.value.study_code || !newForm.value.patient_alias) {
-        showToast('请填写研究编号与床号/备注');
-        return;
-      }
-      const h = cleanNum(newForm.value.height_cm);
-      const w = cleanNum(newForm.value.weight_kg);
-      const grip = cleanNum(newForm.value.grip_kg);
-      const calf = cleanNum(newForm.value.calf_cm);
-      const bmi = (h && w) ? Number((w / Math.pow(h / 100, 2)).toFixed(1)) : null;
-      const sarcFlag = calcSarcopeniaFlag(newForm.value.sex, grip, calf);
-      const deidCode = 'R-' + Math.random().toString(16).slice(2, 10).toUpperCase();
-
-      const { data: pData, error: pErr } = await sb.from('patients').insert({
-        study_code: newForm.value.study_code.trim(),
-        deid_code: deidCode,
-        patient_alias: newForm.value.patient_alias.trim(),
-        enroll_date: newForm.value.enroll_date,
-        age: cleanNum(newForm.value.age),
-        sex: newForm.value.sex,
-        brainstem_involved: Boolean(newForm.value.brainstem_involved),
-        lesion_note: newForm.value.lesion_note || ''
-      }).select().single();
-
-      if (pErr) {
-        showToast('保存失败：' + pErr.message);
-        return;
-      }
-
-      const [bRes, fRes] = await Promise.all([
-        sb.from('baseline_t0').insert({
-          patient_id: pData.id,
-          height_cm: h,
-          weight_kg: w,
-          bmi,
-          grip_kg: grip,
-          calf_cm: calf,
-          sarcopenia_flag: sarcFlag,
-          wst_grade: cleanNum(newForm.value.wst_grade),
-          ssa_score: newForm.value.high_risk_no_drink ? null : cleanNum(newForm.value.ssa_score),
-          high_risk_no_drink: Boolean(newForm.value.high_risk_no_drink),
-          nrs2002_score: cleanNum(newForm.value.nrs2002_score),
-          barthel_score: cleanNum(newForm.value.barthel_score),
-          t0_notes: newForm.value.t0_notes || ''
-        }),
-        sb.from('followups').insert([
-          { patient_id: pData.id, wave: '1m', due_date: addDays(newForm.value.enroll_date, 30) },
-          { patient_id: pData.id, wave: '3m', due_date: addDays(newForm.value.enroll_date, 90) }
-        ])
-      ]);
-
-      if (bRes.error || fRes.error) {
-        showToast('部分明细写入异常：' + (bRes.error?.message || fRes.error?.message));
-      } else {
-        showToast('已同步云端并生成随访计划');
-      }
-
-      showNewModal.value = false;
-      await fetchAllData();
-    };
-
-    // ---------------- 单份档案与核验 ----------------
-    const selectedPatient = ref(null);
-    const openPatientDetail = (pid) => {
-      selectedPatient.value = patients.value.find(p => p.id === pid) || null;
-    };
-
-    const copyWechatLink = (token) => {
-      const baseUrl = window.location.origin + window.location.pathname;
-      const fullLink = `${baseUrl}?token=${token}`;
-      navigator.clipboard.writeText(fullLink).then(() => {
-        showToast('已复制微信填报链接，可直接粘贴发送给家属');
-      }).catch(() => {
-        prompt('请复制下方链接发送至患者微信：', fullLink);
-      });
-    };
-
-    const editingFollowup = ref(null);
-    const verifyForm = ref({});
-    const openVerifyEditor = (fu) => {
-      editingFollowup.value = fu;
-      verifyForm.value = {
-        eat10_total: fu.eat10_total ?? 0,
-        sarcf_total: fu.sarcf_total ?? 0,
-        adl_recovery: fu.adl_recovery || adlOptions[0],
-        composite_outcome: fu.composite_outcome || false,
-        outcome_detail: fu.outcome_detail || '',
-        family_quote: fu.family_quote || '',
-        verify_note: fu.verify_note || ''
-      };
-    };
-
-    const saveVerification = async () => {
-      const fu = editingFollowup.value;
-      const payload = {
-        eat10_total: cleanNum(verifyForm.value.eat10_total),
-        sarcf_total: cleanNum(verifyForm.value.sarcf_total),
-        adl_recovery: verifyForm.value.adl_recovery,
-        composite_outcome: Boolean(verifyForm.value.composite_outcome),
-        outcome_detail: verifyForm.value.outcome_detail || '',
-        family_quote: verifyForm.value.family_quote || '',
-        verify_note: verifyForm.value.verify_note || '',
-        source: fu.status === 'pending' ? 'researcher_phone' : fu.source,
-        status: 'verified',
-        verified_at: new Date().toISOString()
-      };
-
-      const { error } = await sb.from('followups').update(payload).eq('id', fu.id);
-      if (error) {
-        showToast('保存失败：' + error.message);
-        return;
-      }
-      editingFollowup.value = null;
-      showToast('已核验并写入云端');
-      await fetchAllData();
-      if (selectedPatient.value) openPatientDetail(selectedPatient.value.id);
-    };
-
-    // ---------------- 去标识化 Excel 宽表导出 ----------------
-    const showExportPreview = ref(false);
-    const exportToExcel = () => {
-      const rows = filteredPatients.value.map(p => {
-        const b = p.baseline || {};
-        const f1 = (p.followups || []).find(f => f.wave === '1m') || {};
-        const f3 = (p.followups || []).find(f => f.wave === '3m') || {};
+    const app = createApp({
+      data() {
+        const urlParams = new URLSearchParams(window.location.search);
+        const tokenParam = urlParams.get('token');
         return {
-          deid_id: p.deid_code,
-          enroll_date: p.enroll_date,
-          age: p.age,
-          sex_code: p.sex === '男' ? 1 : 2,
-          brainstem: p.brainstem_involved ? 1 : 0,
-          t0_height: b.height_cm,
-          t0_weight: b.weight_kg,
-          t0_bmi: b.bmi,
-          t0_grip: b.grip_kg,
-          t0_calf: b.calf_cm,
-          t0_wst: b.wst_grade,
-          t0_ssa: b.ssa_score,
-          t0_high_risk_no_drink: b.high_risk_no_drink ? 1 : 0,
-          t0_nrs2002: b.nrs2002_score,
-          t0_barthel: b.barthel_score,
-          t1_status: f1.status || 'pending',
-          t1_eat10: f1.eat10_total ?? '',
-          t1_sarcf: f1.sarcf_total ?? '',
-          t1_outcome: f1.status === 'pending' ? '' : (f1.composite_outcome ? 1 : 0),
-          t3_status: f3.status || 'pending',
-          t3_eat10: f3.eat10_total ?? '',
-          t3_sarcf: f3.sarcf_total ?? '',
-          t3_outcome: f3.status === 'pending' ? '' : (f3.composite_outcome ? 1 : 0)
+          routeMode: tokenParam ? 'token' : 'main',
+          tokenParam: tokenParam || '',
+          tokenLoading: false,
+          tokenError: '',
+          activePatientFollowup: null,
+
+          // 双入口登录状态
+          loginTab: 'patient', // 默认展示受试者/家属随访与研究者切换
+          loginLoading: false,
+          patientLoginForm: {
+            studyId: '',
+            accessCode: ''
+          },
+          researcherLoginForm: {
+            email: '',
+            password: ''
+          },
+
+          // 登录会话
+          researcherSession: null,
+          patientPortalData: null,
+          isPreviewPatientMode: false,
+          selectedPortalFollowup: null,
+
+          // 研究者工作台状态
+          activeTab: 'dashboard',
+          patients: [],
+          searchQuery: '',
+          selectedPatient: null,
+
+          // 新建基线弹窗
+          showBaselineModal: false,
+          savingBaseline: false,
+          baselineForm: this.defaultBaselineForm(),
+
+          // 核验弹窗
+          verifyModal: {
+            show: false,
+            saving: false,
+            patient: null,
+            followup: null,
+            eat10Scores: Array(10).fill(0),
+            sarcfScores: Array(5).fill(0),
+            adverseOutcomes: [],
+            outcomeNotes: ''
+          },
+
+          toast: {
+            show: false,
+            message: '',
+            type: 'success'
+          },
+
+          eat10Questions: EAT10_QUESTIONS,
+          sarcfQuestions: SARCF_QUESTIONS,
+          outcomeOptions: OUTCOME_OPTIONS
         };
-      });
-      const ws = XLSX.utils.json_to_sheet(rows);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Cohort_Wide_Data');
-      XLSX.writeFile(wb, `Nursing_Cohort_DeID_${todayStr}.xlsx`);
-      showExportPreview.value = false;
-      showToast('去标识化宽表已导出');
-    };
+      },
 
-    const togglePreviewMode = () => {
-      if (viewMode.value === 'researcher') {
-        patientSubmitted.value = false;
-        patientStep.value = 1;
-        surveyInfo.value = { study_code: 'S2026-预览样本', wave: '1m', due_date: todayStr };
-        viewMode.value = 'patient';
-      } else {
-        viewMode.value = 'researcher';
-      }
-    };
+      computed: {
+        todayStr() {
+          return new Date().toISOString().slice(0, 10);
+        },
+        appOriginUrl() {
+          return window.location.origin + window.location.pathname;
+        },
+        computedBmi() {
+          const h = Number(this.baselineForm.height_cm);
+          const w = Number(this.baselineForm.weight_kg);
+          if (h > 50 && w > 10) {
+            return (w / Math.pow(h / 100, 2)).toFixed(1);
+          }
+          return '';
+        },
+        sarcopeniaHint() {
+          const g = this.baselineForm.gender;
+          const grip = Number(this.baselineForm.grip_strength);
+          const calf = Number(this.baselineForm.calf_circumference);
+          const lowGrip = grip > 0 && ((g === '男' && grip < 28) || (g === '女' && grip < 18));
+          const lowCalf = calf > 0 && ((g === '男' && calf < 34) || (g === '女' && calf < 33));
+          if (lowGrip && lowCalf) return '提示：握力与小腿围均低于界值';
+          if (lowGrip) return '提示：握力低于 AWGS 界值';
+          if (lowCalf) return '提示：小腿围低于 AWGS 界值';
+          return '';
+        },
+        stats() {
+          let submittedCount = 0;
+          let pendingCount = 0;
+          let verifiedCount = 0;
+          this.patients.forEach(p => {
+            (p.followups || []).forEach(fu => {
+              if (fu.status === 'submitted') submittedCount++;
+              else if (fu.status === 'verified') verifiedCount++;
+              else pendingCount++;
+            });
+          });
+          return { submittedCount, pendingCount, verifiedCount };
+        },
+        todoItems() {
+          const items = [];
+          const today = this.todayStr;
+          this.patients.forEach(p => {
+            (p.followups || []).forEach(fu => {
+              if (fu.status === 'submitted') {
+                items.push({ patient: p, followup: fu, priority: 1 });
+              } else if (fu.status === 'pending' && fu.due_date && fu.due_date <= this.addDays(today, 7)) {
+                items.push({ patient: p, followup: fu, priority: 2 });
+              }
+            });
+          });
+          return items.sort((a, b) => a.priority - b.priority);
+        },
+        filteredPatients() {
+          const q = this.searchQuery.toLowerCase();
+          if (!q) return this.patients;
+          return this.patients.filter(p => {
+            return (p.study_id || '').toLowerCase().includes(q) ||
+                   (p.bed_note || '').toLowerCase().includes(q) ||
+                   (p.brainstem_location || '').toLowerCase().includes(q) ||
+                   (q.includes('脑干') && p.brainstem_involved);
+          });
+        },
+        verifyEat10Total() {
+          return this.verifyModal.eat10Scores.reduce((sum, v) => sum + (Number(v) || 0), 0);
+        },
+        verifySarcfTotal() {
+          return this.verifyModal.sarcfScores.reduce((sum, v) => sum + (Number(v) || 0), 0);
+        }
+      },
 
-    onMounted(async () => {
-      if (isPatientTokenLink.value) {
-        await loadPatientSurvey();
-        return;
-      }
-      const { data } = await sb.auth.getSession();
-      if (data?.session) {
-        isAuthenticated.value = true;
-        await fetchAllData();
+      async mounted() {
+        if (this.routeMode === 'token' && this.tokenParam) {
+          await this.loadTokenFollowup(this.tokenParam);
+          return;
+        }
+
+        const { data } = await supabaseClient.auth.getSession();
+        if (data && data.session) {
+          this.researcherSession = data.session;
+          await this.fetchAllResearcherData();
+        }
+      },
+
+      methods: {
+        showToast(message, type = 'success') {
+          this.toast = { show: true, message, type };
+          setTimeout(() => {
+            this.toast.show = false;
+          }, 3200);
+        },
+
+        defaultBaselineForm() {
+          return {
+            study_id: '',
+            bed_note: '',
+            enroll_date: new Date().toISOString().slice(0, 10),
+            gender: '男',
+            age: null,
+            brainstem_involved: false,
+            brainstem_location: '',
+            height_cm: null,
+            weight_kg: null,
+            grip_strength: null,
+            calf_circumference: null,
+            wst_grade: '未测/不适用',
+            ssa_score: null,
+            nrs2002_score: null,
+            barthel_index: null,
+            high_aspiration_risk: false,
+            baseline_note: ''
+          };
+        },
+
+        addDays(dateStr, days) {
+          const d = new Date(dateStr);
+          if (isNaN(d.getTime())) return dateStr;
+          d.setDate(d.getDate() + days);
+          return d.toISOString().slice(0, 10);
+        },
+
+        generateAccessCode() {
+          return String(Math.floor(1000 + Math.random() * 9000));
+        },
+
+        generateToken() {
+          const arr = new Uint8Array(8);
+          crypto.getRandomValues(arr);
+          return Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
+        },
+
+        statusLabel(status) {
+          if (status === 'verified') return '已核验';
+          if (status === 'submitted') return '待核验';
+          return '待随访';
+        },
+
+        statusBadgeClass(status) {
+          if (status === 'verified') return 'bg-emerald-100 text-emerald-700';
+          if (status === 'submitted') return 'bg-amber-100 text-amber-800';
+          return 'bg-purple-100 text-purple-700';
+        },
+
+        switchToLoginHome() {
+          window.history.replaceState({}, '', this.appOriginUrl);
+          this.routeMode = 'main';
+          this.loginTab = 'patient';
+        },
+
+        // 1. Token 链接模式加载
+        async loadTokenFollowup(token) {
+          this.tokenLoading = true;
+          this.tokenError = '';
+          try {
+            const { data, error } = await supabaseClient.rpc('get_followup_by_token', {
+              p_token: token
+            });
+            if (error) throw error;
+            if (!data || !data.followup) {
+              this.tokenError = '未找到对应的随访记录，请核对链接或使用“研究编号 + 4位随访码”登录。';
+            } else {
+              this.activePatientFollowup = {
+                ...data.followup,
+                study_id: data.study_id
+              };
+            }
+          } catch (err) {
+            this.tokenError = '加载随访问卷失败：' + (err.message || '请检查网络连接');
+          } finally {
+            this.tokenLoading = false;
+          }
+        },
+
+        onTokenFollowupSubmitted(updatedFu) {
+          if (this.activePatientFollowup) {
+            Object.assign(this.activePatientFollowup, updatedFu);
+          }
+        },
+
+        // 2. 受试者/家属登录（研究编号 + 4位数字随访码）
+        async handlePatientLogin() {
+          if (!this.patientLoginForm.studyId || !this.patientLoginForm.accessCode) return;
+          this.loginLoading = true;
+          try {
+            const { data, error } = await supabaseClient.rpc('patient_login_and_get_portal', {
+              p_study_id: this.patientLoginForm.studyId,
+              p_access_code: this.patientLoginForm.accessCode
+            });
+            if (error) throw error;
+            if (!data || !data.patient) {
+              this.showToast('研究编号或4位随访码不匹配，请核对后重试', 'error');
+              return;
+            }
+            this.patientPortalData = {
+              patient: data.patient,
+              followups: (data.followups || []).sort((a, b) => (a.timepoint > b.timepoint ? 1 : -1))
+            };
+            this.isPreviewPatientMode = false;
+            this.selectedPortalFollowup = null;
+          } catch (err) {
+            this.showToast('登录失败：' + (err.message || '请稍后重试'), 'error');
+          } finally {
+            this.loginLoading = false;
+          }
+        },
+
+        onPortalFollowupSubmitted(updatedFu) {
+          if (!this.patientPortalData) return;
+          const target = this.patientPortalData.followups.find(f => f.id === updatedFu.id);
+          if (target) {
+            Object.assign(target, updatedFu);
+          }
+        },
+
+        exitPatientPortal() {
+          this.patientPortalData = null;
+          this.selectedPortalFollowup = null;
+          this.isPreviewPatientMode = false;
+        },
+
+        openPreviewPatientPortal() {
+          this.isPreviewPatientMode = true;
+          this.selectedPortalFollowup = null;
+          this.patientPortalData = {
+            patient: { study_id: 'S2026-DEMO（演示）' },
+            followups: [
+              {
+                id: 'demo-1m',
+                timepoint: '1m',
+                due_date: this.addDays(this.todayStr, 30),
+                status: 'pending',
+                token: 'demo-token-1m',
+                eat10_scores: Array(10).fill(0),
+                sarcf_scores: Array(5).fill(0)
+              },
+              {
+                id: 'demo-3m',
+                timepoint: '3m',
+                due_date: this.addDays(this.todayStr, 90),
+                status: 'pending',
+                token: 'demo-token-3m',
+                eat10_scores: Array(10).fill(0),
+                sarcf_scores: Array(5).fill(0)
+              }
+            ]
+          };
+        },
+
+        // 3. 研究者登录与登出
+        async handleResearcherLogin() {
+          this.loginLoading = true;
+          try {
+            const { data, error } = await supabaseClient.auth.signInWithPassword({
+              email: this.researcherLoginForm.email,
+              password: this.researcherLoginForm.password
+            });
+            if (error) throw error;
+            this.researcherSession = data.session;
+            this.showToast('登录成功，云端数据已同步');
+            await this.fetchAllResearcherData();
+          } catch (err) {
+            this.showToast('登录失败：' + (err.message || '账号或密码错误'), 'error');
+          } finally {
+            this.loginLoading = false;
+          }
+        },
+
+        async handleResearcherLogout() {
+          await supabaseClient.auth.signOut();
+          this.researcherSession = null;
+          this.patients = [];
+        },
+
+        // 4. 拉取全部受试者基线与随访数据
+        async fetchAllResearcherData() {
+          try {
+            const [pRes, bRes, fRes] = await Promise.all([
+              supabaseClient.from('patients').select('*').order('created_at', { ascending: false }),
+              supabaseClient.from('baseline_t0').select('*'),
+              supabaseClient.from('followups').select('*').order('timepoint', { ascending: true })
+            ]);
+            if (pRes.error) throw pRes.error;
+
+            const baselineMap = {};
+            (bRes.data || []).forEach(b => { baselineMap[b.patient_id] = b; });
+
+            const followupsMap = {};
+            (fRes.data || []).forEach(f => {
+              if (!followupsMap[f.patient_id]) followupsMap[f.patient_id] = [];
+              followupsMap[f.patient_id].push(f);
+            });
+
+            this.patients = (pRes.data || []).map(p => ({
+              ...p,
+              baseline: baselineMap[p.id] || null,
+              followups: followupsMap[p.id] || []
+            }));
+
+            if (this.selectedPatient) {
+              const refreshed = this.patients.find(item => item.id === this.selectedPatient.id);
+              if (refreshed) this.selectedPatient = refreshed;
+            }
+          } catch (err) {
+            this.showToast('读取云端数据失败：' + err.message, 'error');
+          }
+        },
+
+        // 5. 保存新建基线（自动生成4位随访码 + 1m/3m随访任务）
+        openNewBaselineModal() {
+          this.baselineForm = this.defaultBaselineForm();
+          this.showBaselineModal = true;
+        },
+
+        async saveBaselineRecord() {
+          this.savingBaseline = true;
+          try {
+            const accessCode = this.generateAccessCode();
+            const patientPayload = {
+              study_id: this.baselineForm.study_id.toUpperCase(),
+              bed_note: this.baselineForm.bed_note,
+              enroll_date: this.baselineForm.enroll_date,
+              gender: this.baselineForm.gender,
+              age: this.baselineForm.age,
+              brainstem_involved: this.baselineForm.brainstem_involved,
+              brainstem_location: this.baselineForm.brainstem_involved ? this.baselineForm.brainstem_location : '',
+              access_code: accessCode
+            };
+
+            const { data: insertedPatient, error: pErr } = await supabaseClient
+              .from('patients')
+              .insert(patientPayload)
+              .select()
+              .single();
+            if (pErr) throw pErr;
+
+            const baselinePayload = {
+              patient_id: insertedPatient.id,
+              height_cm: this.baselineForm.height_cm,
+              weight_kg: this.baselineForm.weight_kg,
+              bmi: this.computedBmi ? Number(this.computedBmi) : null,
+              grip_strength: this.baselineForm.grip_strength,
+              calf_circumference: this.baselineForm.calf_circumference,
+              wst_grade: this.baselineForm.wst_grade,
+              ssa_score: this.baselineForm.ssa_score,
+              nrs2002_score: this.baselineForm.nrs2002_score,
+              barthel_index: this.baselineForm.barthel_index,
+              high_aspiration_risk: this.baselineForm.high_aspiration_risk,
+              baseline_note: this.baselineForm.baseline_note
+            };
+
+            const { error: bErr } = await supabaseClient.from('baseline_t0').insert(baselinePayload);
+            if (bErr) throw bErr;
+
+            const followupsPayload = [
+              {
+                patient_id: insertedPatient.id,
+                timepoint: '1m',
+                due_date: this.addDays(this.baselineForm.enroll_date, 30),
+                status: 'pending',
+                token: this.generateToken()
+              },
+              {
+                patient_id: insertedPatient.id,
+                timepoint: '3m',
+                due_date: this.addDays(this.baselineForm.enroll_date, 90),
+                status: 'pending',
+                token: this.generateToken()
+              }
+            ];
+
+            const { error: fErr } = await supabaseClient.from('followups').insert(followupsPayload);
+            if (fErr) throw fErr;
+
+            this.showBaselineModal = false;
+            this.showToast(`已保存！受试者随访码：${accessCode}`);
+            await this.fetchAllResearcherData();
+          } catch (err) {
+            this.showToast('保存失败：' + (err.message || '请检查数据库权限'), 'error');
+          } finally {
+            this.savingBaseline = false;
+          }
+        },
+
+        openPatientDetail(patient) {
+          this.selectedPatient = patient;
+        },
+
+        // 复制受试者自助登录信息（网址 + 研究编号 + 4位随访码）
+        async copyPatientLoginCard(patient) {
+          const text = `【脑卒中康复随访提醒】您好！请点击随访平台网址：${this.appOriginUrl} ，选择“受试者/家属随访”，输入研究编号：${patient.study_id} ，4位随访码：${patient.access_code} ，即可进入个人随访页面填写问卷。`;
+          await this.copyToClipboard(text, '已复制受试者登录凭证，可直接发微信');
+        },
+
+        // 复制单次微信专属 Token 链接
+        async copyWechatFollowupLink(fu) {
+          const link = `${this.appOriginUrl}?token=${fu.token}`;
+          await this.copyToClipboard(link, '已复制微信专属填报链接');
+        },
+
+        async copyToClipboard(text, successMsg) {
+          try {
+            await navigator.clipboard.writeText(text);
+            this.showToast(successMsg);
+          } catch (e) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+            this.showToast(successMsg);
+          }
+        },
+
+        // 6. 打开研究者核验与电话代录弹窗
+        openVerifyModal(patient, fu) {
+          this.verifyModal = {
+            show: true,
+            saving: false,
+            patient,
+            followup: fu,
+            eat10Scores: Array.isArray(fu.eat10_scores) && fu.eat10_scores.length === 10
+              ? [...fu.eat10_scores]
+              : Array(10).fill(0),
+            sarcfScores: Array.isArray(fu.sarcf_scores) && fu.sarcf_scores.length === 5
+              ? [...fu.sarcf_scores]
+              : Array(5).fill(0),
+            adverseOutcomes: Array.isArray(fu.adverse_outcomes) ? [...fu.adverse_outcomes] : [],
+            outcomeNotes: fu.outcome_notes || ''
+          };
+        },
+
+        async saveVerifiedFollowup() {
+          this.verifyModal.saving = true;
+          try {
+            const payload = {
+              eat10_scores: this.verifyModal.eat10Scores,
+              eat10_total: this.verifyEat10Total,
+              sarcf_scores: this.verifyModal.sarcfScores,
+              sarcf_total: this.verifySarcfTotal,
+              adverse_outcomes: this.verifyModal.adverseOutcomes,
+              outcome_notes: this.verifyModal.outcomeNotes,
+              status: 'verified',
+              verified_at: new Date().toISOString()
+            };
+
+            const { error } = await supabaseClient
+              .from('followups')
+              .update(payload)
+              .eq('id', this.verifyModal.followup.id);
+            if (error) throw error;
+
+            this.verifyModal.show = false;
+            this.showToast('随访记录已核验并归档');
+            await this.fetchAllResearcherData();
+          } catch (err) {
+            this.showToast('核验保存失败：' + err.message, 'error');
+          } finally {
+            this.verifyModal.saving = false;
+          }
+        },
+
+        // 7. 导出 R 语言适配的去标识化纵向宽表 (.xlsx)
+        exportDeidentifiedExcel() {
+          if (!this.patients.length) {
+            this.showToast('当前暂无受试者数据可导出', 'error');
+            return;
+          }
+          if (!window.XLSX) {
+            this.showToast('Excel 导出组件尚未加载完成，请稍后重试', 'error');
+            return;
+          }
+
+          // 按入组顺序正序编号 DEID-001, DEID-002...
+          const sorted = [...this.patients].reverse();
+          const rows = sorted.map((p, idx) => {
+            const b = p.baseline || {};
+            const m1 = (p.followups || []).find(f => f.timepoint === '1m') || {};
+            const m3 = (p.followups || []).find(f => f.timepoint === '3m') || {};
+            const deidId = 'DEID-' + String(idx + 1).padStart(3, '0');
+
+            return {
+              deid_id: deidId,
+              enroll_date: p.enroll_date || '',
+              gender: p.gender || '',
+              age: p.age ?? '',
+              brainstem_involved: p.brainstem_involved ? 1 : 0,
+              brainstem_location: p.brainstem_location || '',
+              t0_height_cm: b.height_cm ?? '',
+              t0_weight_kg: b.weight_kg ?? '',
+              t0_bmi: b.bmi ?? '',
+              t0_grip_strength: b.grip_strength ?? '',
+              t0_calf_circumference: b.calf_circumference ?? '',
+              t0_wst_grade: b.wst_grade || '',
+              t0_ssa_score: b.ssa_score ?? '',
+              t0_nrs2002_score: b.nrs2002_score ?? '',
+              t0_barthel_index: b.barthel_index ?? '',
+              t0_high_aspiration_risk: b.high_aspiration_risk ? 1 : 0,
+              m1_status: m1.status || '',
+              m1_eat10_total: m1.eat10_total ?? '',
+              m1_sarcf_total: m1.sarcf_total ?? '',
+              m1_outcomes: Array.isArray(m1.adverse_outcomes) ? m1.adverse_outcomes.join(';') : '',
+              m3_status: m3.status || '',
+              m3_eat10_total: m3.eat10_total ?? '',
+              m3_sarcf_total: m3.sarcf_total ?? '',
+              m3_outcomes: Array.isArray(m3.adverse_outcomes) ? m3.adverse_outcomes.join(';') : ''
+            };
+          });
+
+          const ws = window.XLSX.utils.json_to_sheet(rows);
+          const wb = window.XLSX.utils.book_new();
+          window.XLSX.utils.book_append_sheet(wb, ws, 'Cohort_DeID_Wide');
+          window.XLSX.writeFile(wb, `Stroke_Cohort_DeID_${this.todayStr}.xlsx`);
+          this.showToast(`已导出 ${rows.length} 例去标识化宽表`);
+        }
       }
     });
 
-    return {
-      isCloudConfigured, isPatientTokenLink, viewMode, activeTab, toastMsg, todayStr,
-      eat10Questions, eat10Options, sarcfQuestions, adlOptions,
-      patientLoading, patientError, patientSubmitted, submitting, patientStep, surveyInfo, patientForm,
-      nextPatientStep, submitPatientSurvey,
-      isAuthenticated, loginForm, loginError, handleLogin, handleLogout,
-      patients, stats, actionItems, searchQuery, filteredPatients,
-      sopQuery, filteredSopDocs,
-      showNewModal, newForm, openNewPatientModal, saveNewPatient,
-      selectedPatient, openPatientDetail, copyWechatLink,
-      editingFollowup, verifyForm, openVerifyEditor, saveVerification,
-      showExportPreview, exportToExcel, togglePreviewMode
-    };
-  }
-}).mount('#app');
-</script>
+    // 注册患者端随访问卷子组件
+    app.component('patient-questionnaire-form', {
+      template: '#patient-questionnaire-template',
+      props: {
+        followup: { type: Object, required: true },
+        studyId: { type: String, required: true },
+        showBack: { type: Boolean, default: false },
+        isPreview: { type: Boolean, default: false }
+      },
+      emits: ['back', 'submitted'],
+      data() {
+        return {
+          eat10Scores: Array.isArray(this.followup.eat10_scores) && this.followup.eat10_scores.length === 10
+            ? [...this.followup.eat10_scores]
+            : Array(10).fill(0),
+          sarcfScores: Array.isArray(this.followup.sarcf_scores) && this.followup.sarcf_scores.length === 5
+            ? [...this.followup.sarcf_scores]
+            : Array(5).fill(0),
+          patientNote: this.followup.patient_note || '',
+          submitting: false,
+          submittedDone: false,
+          eat10Questions: EAT10_QUESTIONS,
+          sarcfQuestions: SARCF_QUESTIONS
+        };
+      },
+      computed: {
+        eat10Total() {
+          return this.eat10Scores.reduce((sum, v) => sum + (Number(v) || 0), 0);
+        },
+        sarcfTotal() {
+          return this.sarcfScores.reduce((sum, v) => sum + (Number(v) || 0), 0);
+        }
+      },
+      methods: {
+        async submitForm() {
+          if (this.isPreview) {
+            this.submittedDone = true;
+            this.$emit('submitted', {
+              id: this.followup.id,
+              status: 'submitted',
+              eat10_scores: [...this.eat10Scores],
+              eat10_total: this.eat10Total,
+              sarcf_scores: [...this.sarcfScores],
+              sarcf_total: this.sarcfTotal,
+              patient_note: this.patientNote
+            });
+            return;
+          }
+
+          this.submitting = true;
+          try {
+            const { data, error } = await supabaseClient.rpc('submit_patient_followup', {
+              p_token: this.followup.token,
+              p_eat10_scores: this.eat10Scores,
+              p_eat10_total: this.eat10Total,
+              p_sarcf_scores: this.sarcfScores,
+              p_sarcf_total: this.sarcfTotal,
+              p_patient_note: this.patientNote
+            });
+            if (error) throw error;
+            if (data && data.ok === false) {
+              alert(data.message || '提交失败');
+              return;
+            }
+            this.submittedDone = true;
+            this.$emit('submitted', {
+              id: this.followup.id,
+              status: 'submitted',
+              eat10_scores: [...this.eat10Scores],
+              eat10_total: this.eat10Total,
+              sarcf_scores: [...this.sarcfScores],
+              sarcf_total: this.sarcfTotal,
+              patient_note: this.patientNote
+            });
+          } catch (err) {
+            alert('提交失败，请检查网络后重试：' + (err.message || ''));
+          } finally {
+            this.submitting = false;
+          }
+        }
+      }
+    });
+
+    app.mount('#app');
+  </script>
 </body>
 </html>
